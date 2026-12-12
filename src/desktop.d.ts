@@ -6,7 +6,7 @@ export interface Format {
 export type UpdateStatus =
   | { status: 'idle' | 'checking' | 'current' }
   | { status: 'error'; message: string }
-  | { status: 'available'; latest: string; canDownload: boolean; message?: string }
+  | { status: 'available'; latest: string; canDownload: boolean; notes: string; message?: string }
   | { status: 'downloading'; latest: string; percent: number }
   | { status: 'ready' | 'installing'; latest: string; message?: string };
 

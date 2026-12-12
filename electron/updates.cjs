@@ -50,7 +50,9 @@ async function checkForUpdate(current) {
   const name = `LRCEdit.Setup.${version}.exe`;
   const assets = Array.isArray(release.assets) ? release.assets : [];
   const uploaded = file => assets.some(asset => asset?.name === file && asset.state === 'uploaded');
-  return { version, name, downloadable: uploaded(name) && uploaded('latest.yml') };
+  const notes = typeof release.body === 'string' ?
+    release.body.replace(/^[ \t]*\*\*Full Changelog\*\*:[^\r\n]*$/gim, '').trim() : '';
+  return { version, name, notes, downloadable: uploaded(name) && uploaded('latest.yml') };
 }
 
 function createUpdates({ enabled, version, notify, setClosing }) {
@@ -61,7 +63,7 @@ function createUpdates({ enabled, version, notify, setClosing }) {
   let started = false;
   const setStatus = next => { state = next; notify(next); return next; };
   const available = message => setStatus({
-    status: 'available', latest: release.version, canDownload: Boolean(updater && release.downloadable), message
+    status: 'available', latest: release.version, canDownload: Boolean(updater && release.downloadable), notes: release.notes, message
   });
 
   if (updater) {

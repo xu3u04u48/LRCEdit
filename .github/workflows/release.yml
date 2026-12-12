@@ -83,7 +83,17 @@ jobs:
               exit 0
             }
           } else {
-            gh release create $tag --verify-tag --draft --title "LRCEdit $version" --generate-notes
+            $releaseArgs = @($tag, '--verify-tag', '--draft', '--title', "LRCEdit $version")
+            $notes = (git for-each-ref --format='%(contents:body)' "refs/tags/$tag") -join "`n"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not [string]::IsNullOrWhiteSpace($notes)) {
+              $notesPath = Join-Path $env:RUNNER_TEMP 'lrcedit-release-notes.md'
+              $notes.Trim() | Set-Content -LiteralPath $notesPath -Encoding utf8
+              $releaseArgs += @('--notes-file', $notesPath)
+            } else {
+              $releaseArgs += '--generate-notes'
+            }
+            gh release create @releaseArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           gh release upload $tag $installer.FullName $manifest.FullName $blockmap.FullName --clobber

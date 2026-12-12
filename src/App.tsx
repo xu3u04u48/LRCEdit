@@ -54,8 +54,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [update, setUpdate] = useState<UpdateStatus>({ status: 'idle' });
-  const [notifiedVersion, setNotifiedVersion] = useState('');
-  const [hiddenUpdate, setHiddenUpdate] = useState('');
+  const [updatePrompt, setUpdatePrompt] = useState<{ version: string; notes: string } | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [fromTools, setFromTools] = useState(false);
   const [draft, setDraft] = useState('');
@@ -115,7 +114,6 @@ export default function App() {
   const controlWindow = window.desktop?.controlWindow;
   const maximizeLabel = maximized ? '還原視窗' : '最大化';
   const encodingLabel = doc.format.encoding.toUpperCase() + (doc.format.bom ? ' BOM' : '');
-  const updateNotice = update.status === 'ready' && update.latest !== hiddenUpdate ? update : null;
 
   useEffect(() => {
     if (loadingDraft || typeof window.desktop?.onUpdateStatus !== 'function') return;
@@ -125,12 +123,12 @@ export default function App() {
   }, [loadingDraft]);
 
   useEffect(() => {
-    if (update.status !== 'available' || update.latest === notifiedVersion || busy || lock.current ||
+    if (update.status !== 'available' || update.latest === updatePrompt?.version || busy || lock.current ||
         (dialog !== null && dialog !== 'tools')) return;
-    setNotifiedVersion(update.latest);
+    setUpdatePrompt({ version: update.latest, notes: update.notes || '' });
     setFromTools(dialog === 'tools');
     setDialog('update');
-  }, [update, busy, dialog, notifiedVersion]);
+  }, [update, busy, dialog, updatePrompt]);
 
   useEffect(() => {
     if (!window.desktop?.recoverDraft) return;
@@ -556,14 +554,6 @@ export default function App() {
             {!unavailable && <button title="關閉錯誤訊息" onClick={() => setError('')}><X size={16} /></button>}
           </div>
         )}
-        {updateNotice && (
-          <div className="update-banner" role="status">
-            <span>已下載更新 LRCEdit {updateNotice.latest}</span>
-            <button className="button secondary" disabled={busy} onClick={() => showDialog('tools')}>查看更新</button>
-            <button className="icon-button" aria-label="稍後處理更新" title="稍後處理" onClick={() => setHiddenUpdate(updateNotice.latest)}><X size={16} /></button>
-          </div>
-        )}
-
         <Player audio={audio} busy={busy || unavailable} dragging={dragging && !busy && dialog === null}
           focusEditor={() => editor.current?.focus({ preventScroll: true })} />
         <div className="editor-toolbar">
@@ -598,8 +588,14 @@ export default function App() {
         </footer>
       </main>
 
-      {dialog === 'update' && (
-        <Modal className="update-prompt" title="發現新版" description={`LRCEdit ${notifiedVersion} 已發行`} onClose={closeDialog}>
+      {dialog === 'update' && updatePrompt && (
+        <Modal className="update-prompt" title="發現新版" description={`LRCEdit ${updatePrompt.version} 已發行`} onClose={closeDialog}>
+          <section className="update-notes" aria-labelledby="update-notes-title">
+            <h3 id="update-notes-title">更新說明</h3>
+            <p className="update-notes-content" tabIndex={updatePrompt.notes ? 0 : undefined}>
+              {updatePrompt.notes || '這個版本尚未提供更新說明'}
+            </p>
+          </section>
           <div className="modal-actions">
             <button className="button secondary" onClick={closeDialog}>稍後</button>
             <button className="button primary" onClick={() => showDialog('tools')}>查看更新</button>

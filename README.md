@@ -41,9 +41,10 @@ Windows x64 安裝程式的打包命令為 `npm run dist`，輸出至 `release/`
 ## 更新與發行
 
 - Windows 安裝版啟動時會檢查 GitHub 的最新正式版，也可從「工具 → 檢查更新」手動檢查。公開發行資訊無需 GitHub 帳號或 Token。
-- 發現新版時會彈出通知，可選「查看更新」或「稍後」。從「工具」可下載並檢視進度。下載驗證後，按「關閉並安裝」才會啟動安裝程式；有未儲存的編輯時會先詢問是否儲存或保留草稿。「GitHub 發行版」可開啟公開下載頁。
+- 發現新版時會彈出通知並顯示該版本的更新說明，可選「查看更新」或「稍後」。從「工具」可下載並檢視進度。下載驗證後，按「關閉並安裝」才會啟動安裝程式；有未儲存的編輯時會先詢問是否儲存或保留草稿。「GitHub 發行版」可開啟公開下載頁。
 - 發布時同步更新 `package.json` 與 `package-lock.json` 的版本，再推送同版本標籤（如 `v0.1.4`）。GitHub Actions 會將 Windows 安裝檔、`latest.yml` 和差分更新資料附到 [GitHub 發行版](https://github.com/xu3u04u48/LRCEdit/releases)。
 - 若需手動發行已推送的版本，可在 [發佈 Windows 安裝檔工作流程](https://github.com/xu3u04u48/LRCEdit/actions/workflows/release.yml) 選擇「Run workflow」，再輸入版本標籤。
+- 若要附上更新說明，可在附註標籤的標題後空一行，再寫入摘要。Actions 會將摘要帶入 GitHub 發行說明。
 
 ## 操作流程
 
