@@ -13,10 +13,13 @@ import { geminiRecords } from './lib/gemini';
 import { useAudio } from './hooks/useAudio';
 import { useDocument } from './hooks/useDocument';
 import { useSync } from './hooks/useSync';
+import { findLoopBounds } from './lib/playbackLoop';
+import type { LoopPoint } from './lib/playbackLoop';
 import type { Line, SongInfo } from './lib/lrc';
 import { addLine, clearStamps, compactLyrics, formatStamp, getOffset, parseLine, removeBlankLines, removeLine, serialize, shiftLine, writeSongInfo } from './lib/lrc';
 
 type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'clear' | 'recognition' | 'translation' | null;
+interface LoopSelection { first: LoopPoint; last?: LoopPoint }
 const shortcuts = [
   ['S / ↓', '標記目前歌詞時間'],
   ['W / ↑', '返回上一句重新標記'],
@@ -57,10 +60,12 @@ export default function App() {
   const [draft, setDraft] = useState('');
   const [dialogError, setDialogError] = useState('');
   const [autoAdvance, setAutoAdvance] = useState(true);
+  const [loop, setLoop] = useState<LoopSelection | null>(null);
   const [savedAudioUrl, setSavedAudioUrl] = useState<string | null>(null);
   const [audioSaveFailed, setAudioSaveFailed] = useState(false);
   const report = useCallback((message: string) => setError(message), []);
-  const audio = useAudio(report);
+  const clearLoopSelection = useCallback(() => setLoop(null), []);
+  const audio = useAudio(report, clearLoopSelection);
   const audioUrl = audio.file?.url || null;
   const fileName = doc.file?.name || (audio.file ? audio.file.name.replace(/\.[^.]+$/, '') + '.lrc' : '未命名.lrc');
   const dirty = doc.dirty || audioUrl !== savedAudioUrl || audioSaveFailed;
@@ -76,9 +81,19 @@ export default function App() {
   const timed = rows.some(row => row.parsed.stamps.length > 0);
   const canRemoveBlank = doc.text.length > 0 && rows.some(row => row.raw.trim() === '');
   const compacted = useMemo(() => compactLyrics(doc.lines), [doc.lines]);
-  const timeline = useMemo(() => rows.flatMap(row => row.parsed.stamps.map(stamp => ({
-    id: row.id, time: stamp.time - offset / 1000
+  const timeline = useMemo(() => rows.flatMap(row => row.parsed.stamps.map((stamp, index) => ({
+    id: row.id, stamp: index, time: stamp.time - offset / 1000
   }))).sort((a, b) => a.time - b.time), [rows, offset]);
+  const loopFirstIndex = loop ? rows.findIndex(row => row.id === loop.first.id) : -1;
+  const loopLastIndex = loop?.last ? rows.findIndex(row => row.id === loop.last?.id) : loopFirstIndex;
+  const pickingLoop = Boolean(loop && !loop.last);
+  const loopBounds = useMemo(() => audio.ready && loop?.last ?
+    findLoopBounds(timeline, loop.first, loop.last, audio.duration) : null, [audio.ready, audio.duration, loop, timeline]);
+  const loopRows = useMemo(() => new Set(loopFirstIndex < 0 || loopLastIndex < loopFirstIndex ? [] :
+    rows.slice(loopFirstIndex, loopLastIndex + 1).map(row => row.id)), [loopFirstIndex, loopLastIndex, rows]);
+  const canLoop = !busy && audio.ready && selectedRow.parsed.stamps.length > 0;
+  const loopDescription = loopBounds ? `A ${formatStamp(loopBounds.start, 3).slice(1, -1)} → B ${formatStamp(loopBounds.end, 3).slice(1, -1)}` :
+    pickingLoop ? `起點為第 ${loopFirstIndex + 1} 行，請選取同一行或之後的最後一行。` : '';
   const currentIndex = useMemo(() => {
     let low = 0;
     let high = timeline.length;
@@ -160,14 +175,24 @@ export default function App() {
   }, [dirty, fileName]);
 
   useLayoutEffect(() => { window.desktop?.setDirty(dirty); }, [dirty]);
+  useLayoutEffect(() => {
+    audio.setLoop(loopBounds);
+    if (!loop) return;
+    const valid = loop.last ? loopBounds : findLoopBounds(timeline, loop.first, loop.first, audio.duration);
+    if (!audio.ready || !valid) {
+      if (loop.last) audio.element.current?.pause();
+      clearLoopSelection();
+      setNotice('循環範圍已失效。請重新選取有時間軸的歌詞。');
+    }
+  }, [audio.setLoop, audio.element, audio.ready, audio.duration, clearLoopSelection, loop, loopBounds, timeline]);
   useEffect(() => window.desktop?.onWindowMaximized?.(setMaximized), []);
 
   useEffect(() => {
-    if (!audio.playing || !autoAdvance || !followingId || dialog || sync.isRetiming()) return;
+    if (!audio.playing || !autoAdvance || !followingId || dialog || loop || sync.isRetiming()) return;
     const element = document.activeElement;
     if (element instanceof HTMLElement && (element.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName))) return;
     setSelected(followingId);
-  }, [audio.playing, autoAdvance, followingId, dialog]);
+  }, [audio.playing, autoAdvance, followingId, dialog, loop]);
 
   useEffect(() => {
     const focus = () => setFocused(true);
@@ -349,6 +374,42 @@ export default function App() {
     if (!row?.parsed.stamps.length) return;
     void audio.playFrom(row.parsed.stamps[0].time - offset / 1000);
   };
+  const stopLoop = () => {
+    if (loop?.last) audio.element.current?.pause();
+    audio.setLoop(null);
+    clearLoopSelection();
+  };
+  const playLoop = (first: LoopPoint, last: LoopPoint) => {
+    const bounds = findLoopBounds(timeline, first, last, audio.duration);
+    if (!bounds) { report('這個循環範圍無法播放，請確認兩端的時間軸和順序。'); return; }
+    setError('');
+    setLoop({ first, last });
+    audio.setLoop(bounds);
+    void audio.playFrom(bounds.start);
+  };
+  const pickLoopStart = (single: boolean) => {
+    if (!canLoop) return;
+    const cues = timeline.filter(cue => cue.id === selectedId && cue.time < audio.duration);
+    const position = audio.element.current?.currentTime ?? audio.time;
+    const candidate = cues.filter(cue => cue.time <= position).at(-1) ?? cues[0];
+    const first = candidate && findLoopBounds(timeline, candidate, candidate, audio.duration) ? candidate :
+      cues.find(cue => cue.time >= 0);
+    if (!first) { report('目前行沒有可循環播放的時間。'); return; }
+    if (single) playLoop(first, first);
+    else {
+      stopLoop();
+      setError('');
+      setLoop({ first });
+    }
+  };
+  const pickLoopEnd = () => {
+    if (!loop || !pickingLoop || !canLoop || selectedIndex < loopFirstIndex) return;
+    const first = timeline.find(cue => cue.id === loop.first.id && cue.stamp === loop.first.stamp);
+    if (!first) return;
+    const last = first.id === selectedId ? first : timeline.find(cue => cue.id === selectedId && cue.time >= first.time);
+    if (!last) { report('最後一行的時間早於起點，請選取範圍內較晚的歌詞。'); return; }
+    playLoop(first, last);
+  };
   const syncAction = (action: () => void) => {
     if (lock.current) return;
     action();
@@ -395,6 +456,7 @@ export default function App() {
       void run(async () => {
         if (!await canLeave()) return;
         doc.reset(draft.replace(/\r\n|\r|\n/g, '\r\n'), null, false);
+        stopLoop();
         sync.reset();
         setSelected('');
         setDialog(null);
@@ -436,7 +498,14 @@ export default function App() {
   const parsedTime = dialog === 'time' ? parseLine(draft) : null;
   const canAdjustTime = parsedTime !== null && parsedTime.stamps.length > 0 && parsedTime.prefix === draft;
   return (
-    <div className="app" onDragEnter={dragEnter} onDragLeave={dragLeave} onDragOver={dragOver} onDrop={dropAudio}>
+    <div className="app" onDragEnter={dragEnter} onDragLeave={dragLeave} onDragOver={dragOver} onDrop={dropAudio}
+      onKeyDownCapture={event => {
+        if (!pickingLoop || dialog || busy || lock.current || event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        event.stopPropagation();
+        stopLoop();
+        editor.current?.focus({ preventScroll: true });
+      }}>
       <audio ref={audio.element} src={audio.file?.url} preload="metadata" />
       <main className="workspace" ref={editor} tabIndex={-1}>
         <header className={`workspace-header${controlWindow ? ' custom-titlebar' : ''}`}>
@@ -486,7 +555,8 @@ export default function App() {
           </div>
         )}
 
-        <Player audio={audio} busy={busy || unavailable} dragging={dragging && !busy && dialog === null} focusEditor={() => editor.current?.focus({ preventScroll: true })} />
+        <Player audio={audio} busy={busy || unavailable} dragging={dragging && !busy && dialog === null}
+          focusEditor={() => editor.current?.focus({ preventScroll: true })} />
         <div className="editor-toolbar">
           <div className="action-group" role="group" aria-label="復原與重做">
             <button className="icon-button" title="復原（Ctrl Z）" disabled={busy || !doc.canUndo} onClick={doc.undo}><Undo2 size={16} /></button>
@@ -504,7 +574,10 @@ export default function App() {
         </div>
 
         <div className="editor-grid">
-          <LyricsTable rows={rows} selected={selectedId} active={audio.ready ? active : new Set<string>()} playingId={audio.playing ? current?.id : undefined} follow={autoAdvance} busy={busy} canSeek={audio.ready} canRemoveBlank={canRemoveBlank}
+          <LyricsTable rows={rows} selected={selectedId} active={audio.ready ? active : new Set<string>()} loopRows={loopRows}
+            loop={audio.ready ? { picking: pickingLoop, active: Boolean(loopBounds), canStart: canLoop, canEnd: canLoop && selectedIndex >= loopFirstIndex,
+              description: loopDescription, playLine: () => pickLoopStart(true), pickStart: () => pickLoopStart(false), pickEnd: pickLoopEnd, stop: stopLoop } : undefined}
+            playingId={audio.playing ? current?.id : undefined} follow={autoAdvance && !pickingLoop} busy={busy} canSeek={audio.ready} canRemoveBlank={canRemoveBlank}
             select={id => { doc.breakGroup(); setSelected(id); }} change={change} editTime={id => showDialog('time', id)}
             seek={seekLine} insert={insert} remove={remove} removeBlank={removeBlank} breakGroup={doc.breakGroup} report={report} />
         </div>

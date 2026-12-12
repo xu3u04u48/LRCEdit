@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AudioLines, Pencil, Play, Plus, Tag, Trash2 } from 'lucide-react';
+import { AudioLines, Pencil, Play, Plus, Repeat2, Tag, Trash2 } from 'lucide-react';
 import type { Line, ParsedLine } from '../lib/lrc';
 
 export interface Row extends Line { parsed: ParsedLine }
@@ -8,6 +8,18 @@ interface Props {
   rows: Row[];
   selected: string;
   active: Set<string>;
+  loopRows: Set<string>;
+  loop?: {
+    picking: boolean;
+    active: boolean;
+    canStart: boolean;
+    canEnd: boolean;
+    description: string;
+    playLine(): void;
+    pickStart(): void;
+    pickEnd(): void;
+    stop(): void;
+  };
   playingId?: string;
   follow: boolean;
   busy: boolean;
@@ -24,7 +36,8 @@ interface Props {
   report(message: string): void;
 }
 
-export function LyricsTable({ rows, selected, active, playingId, follow, busy, canSeek, canRemoveBlank, select, change, editTime, seek, insert, remove, removeBlank, breakGroup, report }: Props) {
+export function LyricsTable({ rows, selected, active, loopRows, loop, playingId, follow, busy, canSeek, canRemoveBlank,
+  select, change, editTime, seek, insert, remove, removeBlank, breakGroup, report }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [tailSpace, setTailSpace] = useState(0);
@@ -59,6 +72,24 @@ export function LyricsTable({ rows, selected, active, playingId, follow, busy, c
     <section className="lyrics-panel" aria-label="歌詞編輯器">
       <div className="panel-heading">
         <div className="section-title"><h2>歌詞編輯</h2><span className="count-badge">{rows.length} 行</span></div>
+        {loop && <div className="loop-controls" role="group" aria-label="A–B 循環試聽"
+          onClick={event => {
+            if (event.target instanceof Element && event.target.closest('button')) container.current?.focus({ preventScroll: true });
+          }}>
+          {loop.picking ? (
+            <button className="button primary" disabled={busy || !loop.canEnd} onClick={loop.pickEnd}>循環至此行</button>
+          ) : (
+            <>
+              <button className="button secondary" disabled={busy || !loop.canStart} onClick={loop.playLine}><Repeat2 size={15} />循環本句</button>
+              <button className="button secondary" disabled={busy || !loop.canStart} onClick={loop.pickStart}>設定段落起點</button>
+            </>
+          )}
+          {(loop.picking || loop.active) &&
+            <button className="button secondary" disabled={busy} onClick={loop.stop} aria-keyshortcuts={loop.picking ? 'Escape' : undefined}>
+              {loop.picking ? <>取消 <kbd>Esc</kbd></> : '結束循環'}
+            </button>}
+          {loop.description && <span className="loop-description" role="status">{loop.description}</span>}
+        </div>}
         <div className="toolbar-group">
           <button className="text-button" disabled={busy} title="在編輯焦點下方新增沒有時間軸的歌詞行" onClick={insert}><Plus size={15} />新增歌詞行</button>
           <button className="text-button danger-hover" disabled={busy || !canRemoveBlank} onClick={removeBlank}
@@ -73,10 +104,12 @@ export function LyricsTable({ rows, selected, active, playingId, follow, busy, c
           const meta = parsed.kind === 'meta';
           const content = meta ? row.raw : parsed.text;
           const empty = !meta && content.trim() === '';
+          const isSelected = selected === row.id;
+          const showPlaying = !isSelected && active.has(row.id);
           return (
-            <div key={row.id} data-line={row.id} className={`lyric-row ${selected === row.id ? 'selected' : ''} ${active.has(row.id) ? 'is-playing' : ''} ${meta ? 'meta-row' : ''}`}
+            <div key={row.id} data-line={row.id} className={`lyric-row ${isSelected ? 'selected' : ''} ${showPlaying ? 'is-playing' : ''} ${loopRows.has(row.id) ? 'in-loop' : ''} ${meta ? 'meta-row' : ''}`}
               onClick={() => select(row.id)}>
-              <span className="line-number">{active.has(row.id) ? <AudioLines size={14} /> : String(index + 1).padStart(2, '0')}</span>
+              <span className="line-number">{showPlaying ? <AudioLines size={14} /> : String(index + 1).padStart(2, '0')}</span>
               {meta ? <span className="meta-label"><Tag size={12} />標籤</span> : (
                 <button className={`stamp-button ${!parsed.stamps.length ? 'empty-stamp' : ''}`} disabled={busy}
                   aria-label={parsed.prefix ? `編輯時間 ${parsed.prefix}` : '新增時間'}

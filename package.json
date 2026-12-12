@@ -1,6 +1,6 @@
 {
   "name": "lrc-editor",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "本機 LRC 歌詞與時間同步編輯器",

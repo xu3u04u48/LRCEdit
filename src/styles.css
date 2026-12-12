@@ -25,6 +25,10 @@
   --accent-border: #007fa866;
   --playing-bg: #cceffc;
   --playing-text: #124c65;
+  --loop-bg: #fff0e3;
+  --loop-playing: #ffdec4;
+  --loop-selected: #ffe6d1;
+  --loop-focus: #e69a62;
   --mark-bg: #def1fa;
   --mark-hover: #cbe9f6;
   --mark-pressed: #b9e0f1;
@@ -188,9 +192,13 @@ input[type="range"] { cursor: pointer; accent-color: var(--accent); }
 .advance-label input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .editor-grid { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .lyrics-panel { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 0; background: var(--surface); }
-.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; padding: 12px 24px 8px; flex-shrink: 0; }
+.panel-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; min-height: 56px; padding: 12px 24px 8px; flex-shrink: 0; }
+.panel-heading > .toolbar-group { grid-column: 3; }
 .section-title { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .section-title h2 { font-size: 15px; font-weight: 600; }
+.loop-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding-inline-start: 12px; border-inline-start: 1px solid var(--border); }
+.loop-controls .button { min-height: 30px; padding-inline: 8px; white-space: nowrap; }
+.loop-description { color: var(--text-muted); font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .muted { color: var(--text-muted); }
 .count-badge { color: var(--text-subtle); font-size: 13px; font-variant-numeric: tabular-nums; }
 .toolbar-group { display: flex; align-items: center; gap: 8px; }
@@ -204,6 +212,9 @@ input[type="range"] { cursor: pointer; accent-color: var(--accent); }
 .lyric-row.selected { background: var(--accent-soft); border-left-color: var(--accent); }
 .lyric-row.selected .lyric-text, .lyric-row.selected .lyric-input { font-weight: 550; }
 .lyric-row.is-playing { background: var(--playing-bg); }
+.lyric-row.in-loop { background: var(--loop-bg); border-left-color: var(--loop-focus); }
+.lyric-row.in-loop.is-playing { background: var(--loop-playing); }
+.lyric-row.in-loop.selected { background: var(--loop-selected); }
 .lyric-row.is-playing .line-number { color: var(--accent); }
 .lyric-row.is-playing .stamp-button { color: var(--accent-dark); background: transparent; font-weight: 600; }
 .lyric-row.is-playing .lyric-text { color: var(--playing-text); font-weight: 600; }
