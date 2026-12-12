@@ -10,6 +10,7 @@ const { readAudioInfo } = require('./audio-info.cjs');
 const { createRecognition } = require('./recognition.cjs');
 const { createTranslation } = require('./translation.cjs');
 const { createGemini } = require('./gemini.cjs');
+const { checkForUpdate, releasesUrl } = require('./updates.cjs');
 const geminiModels = require('./gemini-models.json');
 
 protocol.registerSchemesAsPrivileged([
@@ -57,17 +58,17 @@ function trusted(event) {
     event.senderFrame.url === (devUrl ? `${devUrl}/` : rendererUrl);
 }
 
-function handle(channel, callback) {
+function handle(channel, callback, exclusive = true) {
   ipcMain.handle(channel, async (event, request) => {
     if (!trusted(event)) return { ok: false, error: '無法確認請求來源。' };
-    if (operation) return { ok: false, error: '請先完成目前的檔案操作。' };
-    operation = true;
+    if (exclusive && operation) return { ok: false, error: '請先完成目前的檔案操作。' };
+    if (exclusive) operation = true;
     try {
       return { ok: true, value: await callback(request) };
     } catch (error) {
       return { ok: false, error: fileErrors[error?.code] || (error instanceof Error ? error.message : '檔案操作失敗。') };
     } finally {
-      operation = false;
+      if (exclusive) operation = false;
     }
   });
 }
@@ -77,6 +78,8 @@ function describeDocument() {
 }
 
 handle('recognition:status', () => recognition.status());
+handle('app:check-update', () => checkForUpdate(app.getVersion()), false);
+handle('app:open-releases', () => shell.openExternal(releasesUrl), false);
 handle('translation:status', () => translation.status());
 handle('translation:install', request => translation.install(request));
 handle('translation:run', request => translation.translate(request));

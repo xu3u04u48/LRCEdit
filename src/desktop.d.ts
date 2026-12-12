@@ -3,6 +3,10 @@ export interface Format {
   bom: boolean;
 }
 
+export type UpdateStatus =
+  | { status: 'auth-required' | 'current' }
+  | { status: 'available'; latest: string };
+
 export interface FileInfo {
   id: string;
   name: string;
@@ -83,6 +87,8 @@ export interface SavedTranslation { index: number; raw: string; translation: { s
 declare global {
   interface Window {
     desktop: {
+      checkForUpdate(): Promise<Result<UpdateStatus>>;
+      openReleases(): Promise<Result<void>>;
       openLyrics(): Promise<Result<(FileInfo & { text: string; audio?: AudioFile | null; translations?: SavedTranslation[]; warning?: string }) | null>>;
       saveLyrics(request: { id: string | null; text: string; saveAs: boolean; format: Format; audioUrl: string | null; translations?: SavedTranslation[] }): Promise<Result<(FileInfo & { audioSaved: boolean; warning?: string }) | null>>;
       openAudio(): Promise<Result<AudioFile | null>>;

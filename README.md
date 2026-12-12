@@ -1,12 +1,10 @@
 # LRCEdit
 
-Windows 本機 LRC 歌詞編輯器，採 React、TypeScript、Vite 與 Electron。介面使用繁體中文，歌詞與音訊不會上傳至服務。
+Windows LRC 歌詞編輯器，採 React、TypeScript、Vite 與 Electron。介面使用繁體中文，本機編輯與 Qwen 翻譯可離線使用。選擇 Gemini 線上翻譯時，歌詞原文會依畫面提示送交 Google。
 
 主題採碧藍色，播放行使用碧藍色，選取行使用綠色。應用程式圖示以薄荷綠圓點標示時間軸上的歌詞行，下方是 LRCEdit 字樣。PNG 與 Windows ICO 的來源和產生方式見 [品牌圖示說明](docs/branding.md)。
 
-主畫面維持全寬單一歌詞表格，播放時直接以表格高光顯示目前歌詞；歌曲資訊、精簡歌詞、全局時間微調、編碼與重設放在右上角「工具」。「重設全部」清空歌詞及音訊，並沿用未儲存保護。本次依使用者確認僅對齊本機製作功能，不串接網路音源、版本更新或問題回報服務。
-
-目前狀態為 **IMPLEMENTED**：第一版原始碼及啟動／打包設定已寫入。**BLOCKED_VERIFICATION**：依使用者要求，未新增或執行測試、未執行建置／型別檢查，也未啟動應用程式或 Preview；尚未確認執行結果與使用者驗收。
+主畫面維持全寬單一歌詞表格，播放時以表格高光顯示目前歌詞。歌曲資訊、精簡歌詞、全局時間微調、編碼、重設與更新檢查放在右上角「工具」。「重設全部」會清空歌詞及音訊，並沿用未儲存保護。
 
 ## 環境與啟動
 
@@ -38,7 +36,13 @@ npm start
 
 `electron/main.cjs`、`electron/preload.cjs` 更新後，需要先儲存歌詞、完整關閉桌面應用程式，再重新啟動。只重新整理前端不會更新仍在執行的桌面橋接；若出現拖放方法尚未載入的提示，請依上述方式重開。
 
-Windows x64 安裝程式的打包命令為 `npm run dist`，輸出至 `release/`。目前沒有執行打包、簽章、發布或部署，也未設定更新伺服器。
+Windows x64 安裝程式的打包命令為 `npm run dist`，輸出至 `release/`。
+
+## 更新與發行
+
+- 從「工具 → 檢查更新」比對目前版本與 GitHub 上的最新正式版。檢查只查詢發行資訊。
+- 發行版位於私有儲存庫。可以按「GitHub 發行版」，以有權限的帳戶登入後下載。若要在程式內直接比對版本，請為本機設定 `LRCEDIT_GITHUB_TOKEN`，使用僅對本儲存庫授予 Contents 唯讀權限的 fine-grained token，然後重開 LRCEdit。
+- 發布時同步更新 `package.json` 與 `package-lock.json` 的版本，再推送同版本標籤（如 `v0.1.1`）。GitHub Actions 會在 Windows 打包，並將安裝檔附到 [GitHub 發行版](https://github.com/xu3u04u48/LRCEdit/releases)。
 
 ## 操作流程
 

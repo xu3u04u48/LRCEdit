@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { FileText, Keyboard, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { Format } from '../desktop';
+import { version } from '../../package.json';
 import { Modal } from './Modal';
 
 interface Props {
@@ -20,11 +22,45 @@ interface Props {
 
 export function ToolsDialog({ format, busy, timed, canCompact, error, setFormat, shift, compact, showInfo, showHelp, clear, reset, close }: Props) {
   const encoding = format.encoding === 'utf-8' && format.bom ? 'utf-8-bom' : format.encoding;
+  const [checking, setChecking] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState('');
+  const checkUpdate = async () => {
+    if (checking) return;
+    setChecking(true);
+    setUpdateMessage('');
+    try {
+      const result = await window.desktop.checkForUpdate();
+      if (!result.ok) { setUpdateMessage(result.error); return; }
+      const update = result.value;
+      if (update.status === 'auth-required') {
+        setUpdateMessage('可登入 GitHub 查看私人發行版。程式內比對版本需設定 LRCEDIT_GITHUB_TOKEN。');
+      } else {
+        setUpdateMessage(update.status === 'available' ? `有新版 ${update.latest}，可到 GitHub 下載。` : '目前沒有較新的正式版。');
+      }
+    } catch {
+      setUpdateMessage('無法檢查更新。請完整重開 LRCEdit 後再試。');
+    } finally {
+      setChecking(false);
+    }
+  };
+  const openReleases = async () => {
+    try {
+      const result = await window.desktop.openReleases();
+      if (!result.ok) setUpdateMessage('無法開啟 GitHub 發行頁面。');
+    } catch { setUpdateMessage('無法開啟 GitHub 發行頁面。'); }
+  };
   return (
     <Modal title="工具" onClose={close}>
       <fieldset className="tool-list" disabled={busy}>
         <button className="tool-button" onClick={showInfo}><FileText size={17} /><span>歌曲資訊</span><kbd>R</kbd></button>
         <button className="tool-button" onClick={showHelp}><Keyboard size={17} /><span>操作與快捷鍵</span></button>
+        <div className="tool-row">
+          <div><strong>LRCEdit {version}</strong>{updateMessage && <p role="status">{updateMessage}</p>}</div>
+          <div className="tool-actions">
+            <button className="button secondary" disabled={checking} onClick={() => void checkUpdate()}>{checking ? '檢查中…' : '檢查更新'}</button>
+            <button className="button secondary" onClick={() => void openReleases()}>GitHub 發行版</button>
+          </div>
+        </div>
         <div className="tool-row">
           <div><strong>儲存編碼</strong><p>下次儲存時依此選擇轉換。</p></div>
           <select aria-label="儲存編碼" value={encoding} onChange={event => {
