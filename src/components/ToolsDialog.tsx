@@ -32,11 +32,7 @@ export function ToolsDialog({ format, busy, timed, canCompact, error, setFormat,
       const result = await window.desktop.checkForUpdate();
       if (!result.ok) { setUpdateMessage(result.error); return; }
       const update = result.value;
-      if (update.status === 'auth-required') {
-        setUpdateMessage('可登入 GitHub 查看私人發行版。程式內比對版本需設定 LRCEDIT_GITHUB_TOKEN。');
-      } else {
-        setUpdateMessage(update.status === 'available' ? `有新版 ${update.latest}，可到 GitHub 下載。` : '目前沒有較新的正式版。');
-      }
+      setUpdateMessage(update.status === 'available' ? `有新版 ${update.latest}，可到 GitHub 下載。` : '目前沒有較新的正式版。');
     } catch {
       setUpdateMessage('無法檢查更新。請完整重開 LRCEdit 後再試。');
     } finally {

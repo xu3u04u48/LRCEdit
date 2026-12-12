@@ -8,9 +8,6 @@ function versionParts(version) {
 }
 
 async function checkForUpdate(current) {
-  const token = process.env.LRCEDIT_GITHUB_TOKEN?.trim();
-  if (!token) return { status: 'auth-required' };
-  if (!/^[A-Za-z0-9_]+$/.test(token)) throw new Error('LRCEDIT_GITHUB_TOKEN 的格式不正確。');
   const installed = versionParts(current);
   if (!installed) throw new Error('無法辨識目前的 LRCEdit 版本。');
 
@@ -20,7 +17,6 @@ async function checkForUpdate(current) {
     response = await fetch(latestReleaseApi, {
       headers: {
         Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${token}`,
         'User-Agent': 'LRCEdit',
         'X-GitHub-Api-Version': '2022-11-28'
       },
@@ -30,13 +26,10 @@ async function checkForUpdate(current) {
   } catch {
     throw new Error(signal.aborted ? '檢查更新逾時。' : '無法連線到 GitHub。');
   }
-  if (response.status === 401) throw new Error('GitHub 憑證無效或已過期。');
   if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')) {
     throw new Error('GitHub 暫時限制請求次數。請稍後再檢查。');
   }
-  if (response.status === 403 || response.status === 404) {
-    throw new Error('目前無法讀取私人儲存庫的發行版。請確認 GitHub 憑證有 LRCEdit 的讀取權限。');
-  }
+  if (response.status === 404) throw new Error('GitHub 上找不到 LRCEdit 的公開正式版。');
   if (!response.ok) throw new Error(`GitHub 暫時無法回應更新檢查（HTTP ${response.status}）。`);
 
   let release;

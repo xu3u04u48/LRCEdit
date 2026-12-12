@@ -4,7 +4,7 @@ export interface Format {
 }
 
 export type UpdateStatus =
-  | { status: 'auth-required' | 'current' }
+  | { status: 'current' }
   | { status: 'available'; latest: string };
 
 export interface FileInfo {
