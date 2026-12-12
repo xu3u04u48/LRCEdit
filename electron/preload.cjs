@@ -1,7 +1,14 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
-  checkForUpdate: () => ipcRenderer.invoke('app:check-update'),
+  checkForUpdate: automatic => ipcRenderer.invoke('app:check-update', automatic),
+  downloadUpdate: () => ipcRenderer.invoke('app:download-update'),
+  installUpdate: () => ipcRenderer.invoke('app:install-update'),
+  onUpdateStatus: listener => {
+    const handler = (_event, status) => listener(status);
+    ipcRenderer.on('app:update-status', handler);
+    return () => ipcRenderer.removeListener('app:update-status', handler);
+  },
   openReleases: () => ipcRenderer.invoke('app:open-releases'),
   openLyrics: () => ipcRenderer.invoke('lyrics:open'),
   saveLyrics: request => ipcRenderer.invoke('lyrics:save', request),

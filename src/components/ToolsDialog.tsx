@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FileText, Keyboard, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import type { Format } from '../desktop';
+import type { Format, UpdateStatus } from '../desktop';
 import { version } from '../../package.json';
 import { Modal } from './Modal';
 
@@ -10,6 +10,10 @@ interface Props {
   timed: boolean;
   canCompact: boolean;
   error: string;
+  update: UpdateStatus;
+  checkUpdate(): void;
+  downloadUpdate(): void;
+  installUpdate(): void;
   setFormat(format: Format): void;
   shift(delta: number): void;
   compact(): void;
@@ -20,30 +24,23 @@ interface Props {
   close(): void;
 }
 
-export function ToolsDialog({ format, busy, timed, canCompact, error, setFormat, shift, compact, showInfo, showHelp, clear, reset, close }: Props) {
+export function ToolsDialog({ format, busy, timed, canCompact, error, update, checkUpdate, downloadUpdate, installUpdate,
+  setFormat, shift, compact, showInfo, showHelp, clear, reset, close }: Props) {
   const encoding = format.encoding === 'utf-8' && format.bom ? 'utf-8-bom' : format.encoding;
-  const [checking, setChecking] = useState(false);
-  const [updateMessage, setUpdateMessage] = useState('');
-  const checkUpdate = async () => {
-    if (checking) return;
-    setChecking(true);
-    setUpdateMessage('');
-    try {
-      const result = await window.desktop.checkForUpdate();
-      if (!result.ok) { setUpdateMessage(result.error); return; }
-      const update = result.value;
-      setUpdateMessage(update.status === 'available' ? `有新版 ${update.latest}，可到 GitHub 下載。` : '目前沒有較新的正式版。');
-    } catch {
-      setUpdateMessage('無法檢查更新。請完整重開 LRCEdit 後再試。');
-    } finally {
-      setChecking(false);
-    }
-  };
+  const [openError, setOpenError] = useState('');
+  const updateMessage = 'message' in update && update.message ? update.message :
+    update.status === 'available' ? `有新版 ${update.latest}${update.canDownload ? '。' : '，可到 GitHub 下載。'}` :
+    update.status === 'downloading' ? `正在下載 ${update.latest} · ${update.percent}%` :
+    update.status === 'ready' ? `已下載並驗證 ${update.latest}。` :
+    update.status === 'installing' ? '正在啟動安裝程式…' :
+    update.status === 'current' ? '目前沒有較新的正式版。' : '';
+  const updateBusy = ['checking', 'downloading', 'installing'].includes(update.status);
   const openReleases = async () => {
+    setOpenError('');
     try {
       const result = await window.desktop.openReleases();
-      if (!result.ok) setUpdateMessage('無法開啟 GitHub 發行頁面。');
-    } catch { setUpdateMessage('無法開啟 GitHub 發行頁面。'); }
+      if (!result.ok) setOpenError('無法開啟 GitHub 發行頁面。');
+    } catch { setOpenError('無法開啟 GitHub 發行頁面。'); }
   };
   return (
     <Modal title="工具" onClose={close}>
@@ -51,9 +48,15 @@ export function ToolsDialog({ format, busy, timed, canCompact, error, setFormat,
         <button className="tool-button" onClick={showInfo}><FileText size={17} /><span>歌曲資訊</span><kbd>R</kbd></button>
         <button className="tool-button" onClick={showHelp}><Keyboard size={17} /><span>操作與快捷鍵</span></button>
         <div className="tool-row">
-          <div><strong>LRCEdit {version}</strong>{updateMessage && <p role="status">{updateMessage}</p>}</div>
+          <div><strong>LRCEdit {version}</strong>{updateMessage && <p role="status">{updateMessage}</p>}
+            {openError && <p role="alert">{openError}</p>}</div>
           <div className="tool-actions">
-            <button className="button secondary" disabled={checking} onClick={() => void checkUpdate()}>{checking ? '檢查中…' : '檢查更新'}</button>
+            {update.status === 'available' && update.canDownload ?
+              <button className="button primary" onClick={downloadUpdate}>下載更新</button> :
+              update.status === 'ready' ? <button className="button primary" onClick={installUpdate}>關閉並安裝</button> :
+                <button className="button secondary" disabled={updateBusy} onClick={checkUpdate}>
+                  {update.status === 'checking' ? '檢查中…' : '檢查更新'}
+                </button>}
             <button className="button secondary" onClick={() => void openReleases()}>GitHub 發行版</button>
           </div>
         </div>

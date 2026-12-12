@@ -11,7 +11,7 @@ const { readAudioInfo } = require('./audio-info.cjs');
 const { createRecognition } = require('./recognition.cjs');
 const { createTranslation } = require('./translation.cjs');
 const { createGemini } = require('./gemini.cjs');
-const { checkForUpdate, releasesUrl } = require('./updates.cjs');
+const { createUpdates, releasesUrl } = require('./updates.cjs');
 const geminiModels = require('./gemini-models.json');
 
 protocol.registerSchemesAsPrivileged([
@@ -45,6 +45,14 @@ const filters = [{ name: 'LRC 歌詞', extensions: ['lrc'] }, { name: '文字檔
 const audioExtensions = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'webm'];
 const drafts = createDraftStore(path.join(app.getPath('userData'), 'recovery'));
 const digestLyrics = bytes => createHash('sha256').update(bytes).digest('hex');
+const updates = createUpdates({
+  enabled: app.isPackaged && process.platform === 'win32',
+  version: () => app.getVersion(),
+  setClosing: value => { closing = value; },
+  notify: status => {
+    if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('app:update-status', status);
+  }
+});
 const fileErrors = {
   ENOENT: '找不到檔案或資料夾，可能已被移動或刪除。',
   EACCES: '沒有存取此位置的權限，請選擇其他檔案或另存位置。',
@@ -118,7 +126,9 @@ handle('draft:write', request => {
 }, false);
 
 handle('recognition:status', () => recognition.status());
-handle('app:check-update', () => checkForUpdate(app.getVersion()), false);
+handle('app:check-update', automatic => updates.check(automatic === true), false);
+handle('app:download-update', () => updates.download(), false);
+handle('app:install-update', () => updates.install());
 handle('app:open-releases', () => shell.openExternal(releasesUrl), false);
 handle('translation:status', () => translation.status());
 handle('translation:install', request => translation.install(request));

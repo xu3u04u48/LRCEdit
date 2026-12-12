@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import type { DraftSnapshot } from './desktop';
+import type { DraftSnapshot, UpdateStatus } from './desktop';
 import { AlertCircle, Check, Copy, Eraser, FilePlus, FolderOpen, Keyboard, Languages, LoaderCircle, Minus, Music2, Plus, Redo2, Save, Settings2, Sparkles, Square, Undo2, Upload, X } from 'lucide-react';
 import { Modal } from './components/Modal';
 import { LyricsTable } from './components/LyricsTable';
@@ -50,6 +50,8 @@ export default function App() {
   const [maximized, setMaximized] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [update, setUpdate] = useState<UpdateStatus>({ status: 'idle' });
+  const [hiddenUpdate, setHiddenUpdate] = useState('');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [fromTools, setFromTools] = useState(false);
   const [draft, setDraft] = useState('');
@@ -97,6 +99,14 @@ export default function App() {
   const controlWindow = window.desktop?.controlWindow;
   const maximizeLabel = maximized ? '還原視窗' : '最大化';
   const encodingLabel = doc.format.encoding.toUpperCase() + (doc.format.bom ? ' BOM' : '');
+  const updateNotice = (update.status === 'available' || update.status === 'ready') && update.latest !== hiddenUpdate ? update : null;
+
+  useEffect(() => {
+    if (loadingDraft || typeof window.desktop?.onUpdateStatus !== 'function') return;
+    const unsubscribe = window.desktop.onUpdateStatus(setUpdate);
+    void window.desktop.checkForUpdate(true).then(result => { if (result.ok) setUpdate(result.value); }).catch(() => {});
+    return unsubscribe;
+  }, [loadingDraft]);
 
   useEffect(() => {
     if (!window.desktop?.recoverDraft) return;
@@ -267,6 +277,14 @@ export default function App() {
 
   const close = () => run(async () => { if (await canLeave(true)) window.desktop.closeWindow(); });
   useEffect(() => window.desktop?.onCloseRequest(() => { void close(); }));
+
+  const requestUpdate = async (action: 'checkForUpdate' | 'downloadUpdate' | 'installUpdate') => {
+    try {
+      const result = await window.desktop[action]();
+      setUpdate(result.ok ? result.value : { status: 'error', message: result.error });
+    } catch { setUpdate({ status: 'error', message: '無法處理更新。請重新開啟 LRCEdit 後再試。' }); }
+  };
+  const installUpdate = () => void run(async () => { if (await canLeave(true)) await requestUpdate('installUpdate'); });
 
   const dragEnter = (event: DragEvent<HTMLDivElement>) => {
     if (!event.dataTransfer.types.includes('Files')) return;
@@ -460,6 +478,13 @@ export default function App() {
             {!unavailable && <button title="關閉錯誤訊息" onClick={() => setError('')}><X size={16} /></button>}
           </div>
         )}
+        {updateNotice && (
+          <div className="update-banner" role="status">
+            <span>{updateNotice.status === 'ready' ? '已下載更新' : '有新版'} LRCEdit {updateNotice.latest}</span>
+            <button className="button secondary" disabled={busy} onClick={() => showDialog('tools')}>查看更新</button>
+            <button className="icon-button" aria-label="稍後處理更新" title="稍後處理" onClick={() => setHiddenUpdate(updateNotice.latest)}><X size={16} /></button>
+          </div>
+        )}
 
         <Player audio={audio} busy={busy || unavailable} dragging={dragging && !busy && dialog === null} focusEditor={() => editor.current?.focus({ preventScroll: true })} />
         <div className="editor-toolbar">
@@ -504,6 +529,8 @@ export default function App() {
         apply={next => { applyLines(next, '已用預覽結果覆蓋歌詞，可使用復原還原'); setDialog(null); }} close={() => setDialog(null)} />}
       {dialog === 'tools' && (
         <ToolsDialog format={doc.format} busy={busy} timed={timed} canCompact={compacted.length < doc.lines.length} error={dialogError}
+          update={update} checkUpdate={() => void requestUpdate('checkForUpdate')}
+          downloadUpdate={() => void requestUpdate('downloadUpdate')} installUpdate={installUpdate}
           setFormat={doc.setFormat} shift={shiftAll} compact={() => { applyLines(compacted, '已精簡重複歌詞，可使用復原還原'); setDialog(null); }}
           showInfo={() => showDialog('info')} showHelp={() => showDialog('help')} clear={() => showDialog('clear')}
           reset={() => void newDocument(true)} close={() => { if (!busy) setDialog(null); }} />

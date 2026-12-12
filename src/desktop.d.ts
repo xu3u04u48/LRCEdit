@@ -4,8 +4,11 @@ export interface Format {
 }
 
 export type UpdateStatus =
-  | { status: 'current' }
-  | { status: 'available'; latest: string };
+  | { status: 'idle' | 'checking' | 'current' }
+  | { status: 'error'; message: string }
+  | { status: 'available'; latest: string; canDownload: boolean; message?: string }
+  | { status: 'downloading'; latest: string; percent: number }
+  | { status: 'ready' | 'installing'; latest: string; message?: string };
 
 export interface FileInfo {
   id: string;
@@ -103,7 +106,10 @@ export interface RecoveredDraft {
 declare global {
   interface Window {
     desktop: {
-      checkForUpdate(): Promise<Result<UpdateStatus>>;
+      checkForUpdate(automatic?: boolean): Promise<Result<UpdateStatus>>;
+      downloadUpdate(): Promise<Result<UpdateStatus>>;
+      installUpdate(): Promise<Result<UpdateStatus>>;
+      onUpdateStatus(listener: (status: UpdateStatus) => void): () => void;
       openReleases(): Promise<Result<void>>;
       openLyrics(): Promise<Result<(FileInfo & { text: string; audio?: AudioFile | null; translations?: SavedTranslation[]; warning?: string }) | null>>;
       saveLyrics(request: { id: string | null; text: string; saveAs: boolean; format: Format; audioUrl: string | null; translations?: SavedTranslation[] }): Promise<Result<(FileInfo & { audioSaved: boolean; warning?: string }) | null>>;

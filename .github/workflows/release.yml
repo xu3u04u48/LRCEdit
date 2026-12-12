@@ -73,7 +73,9 @@ jobs:
         run: |
           $tag = $env:RELEASE_TAG
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $installer = Get-Item -LiteralPath "release/LRCEdit Setup $version.exe"
+          $installer = Get-Item -LiteralPath "release/LRCEdit.Setup.$version.exe"
+          $manifest = Get-Item -LiteralPath 'release/latest.yml'
+          $blockmap = Get-Item -LiteralPath "$($installer.FullName).blockmap"
           $existing = gh release view $tag --json isDraft 2>$null
           if ($LASTEXITCODE -eq 0) {
             if (-not ($existing | ConvertFrom-Json).isDraft) {
@@ -84,7 +86,7 @@ jobs:
             gh release create $tag --verify-tag --draft --title "LRCEdit $version" --generate-notes
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          gh release upload $tag $installer.FullName --clobber
+          gh release upload $tag $installer.FullName $manifest.FullName $blockmap.FullName --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           gh release edit $tag --draft=false --latest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
