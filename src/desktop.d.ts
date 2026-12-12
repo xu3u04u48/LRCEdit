@@ -83,6 +83,22 @@ export interface GeminiSong {
   aligned: { id: number; translation: string }[];
 }
 export interface SavedTranslation { index: number; raw: string; translation: { source: string; text: string; target: string } }
+export interface DraftSnapshot {
+  id: string | null;
+  text: string;
+  format: Format;
+  audioUrl: string | null;
+  translations: SavedTranslation[];
+}
+
+export interface RecoveredDraft {
+  text: string;
+  format: Format;
+  translations: SavedTranslation[];
+  file: FileInfo | null;
+  audio: AudioFile | null;
+  warning?: string;
+}
 
 declare global {
   interface Window {
@@ -91,6 +107,8 @@ declare global {
       openReleases(): Promise<Result<void>>;
       openLyrics(): Promise<Result<(FileInfo & { text: string; audio?: AudioFile | null; translations?: SavedTranslation[]; warning?: string }) | null>>;
       saveLyrics(request: { id: string | null; text: string; saveAs: boolean; format: Format; audioUrl: string | null; translations?: SavedTranslation[] }): Promise<Result<(FileInfo & { audioSaved: boolean; warning?: string }) | null>>;
+      recoverDraft(): Promise<Result<RecoveredDraft | null>>;
+      writeDraft(draft: DraftSnapshot | null): Promise<Result<void>>;
       openAudio(): Promise<Result<AudioFile | null>>;
       openDroppedAudio(file: File): Promise<Result<AudioFile>>;
       recognitionStatus(): Promise<Result<RecognitionStatus>>;
@@ -110,7 +128,7 @@ declare global {
       geminiHelp(page: 'apikey' | 'projects'): Promise<Result<void>>;
       onGeminiProgress(listener: (progress: RecognitionProgress) => void): () => void;
       onTranslationProgress(listener: (progress: TranslationProgress) => void): () => void;
-      confirmUnsaved(): Promise<Result<'save' | 'discard' | 'cancel'>>;
+      confirmUnsaved(keepDraft?: boolean): Promise<Result<'save' | 'keep' | 'discard' | 'cancel'>>;
       setDirty(dirty: boolean): void;
       closeWindow(): void;
       controlWindow?(action: 'minimize' | 'toggle-maximize' | 'close'): void;

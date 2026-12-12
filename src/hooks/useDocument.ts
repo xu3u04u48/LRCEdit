@@ -20,11 +20,12 @@ export function useDocument() {
   const [savedTranslations, setSavedTranslations] = useState('[]');
   const [format, setFormat] = useState<Format>(defaultFormat);
   const [savedFormat, setSavedFormat] = useState<Format>(defaultFormat);
+  const [recovered, setRecovered] = useState(false);
   const revision = useRef(0);
   const getRevision = useCallback(() => revision.current, []);
   const text = useMemo(() => exportGemini(history.present), [history.present]);
   const translations = useMemo(() => JSON.stringify(geminiRecords(history.present)), [history.present]);
-  const dirty = text !== saved || translations !== savedTranslations || format.encoding !== savedFormat.encoding || format.bom !== savedFormat.bom;
+  const dirty = recovered || text !== saved || translations !== savedTranslations || format.encoding !== savedFormat.encoding || format.bom !== savedFormat.bom;
 
   const update = useCallback((change: (lines: Line[]) => Line[], key?: string) => {
     revision.current++;
@@ -42,15 +43,16 @@ export function useDocument() {
     });
   }, []);
 
-  const reset = useCallback((content: string, info: FileInfo | null = null, isSaved = true, records?: unknown) => {
+  const reset = useCallback((content: string, info: FileInfo | null = null, isSaved = true, records?: unknown, draftFormat?: Format) => {
     revision.current++;
     const present = restoreGemini(parseLines(content), records);
     setHistory({ past: [], present, future: [], group: null });
     setFile(info);
     setSaved(isSaved ? content : '');
     setSavedTranslations(isSaved ? JSON.stringify(geminiRecords(present)) : '[]');
-    setFormat(info?.format || defaultFormat);
+    setFormat(draftFormat || info?.format || defaultFormat);
     setSavedFormat(info?.format || defaultFormat);
+    setRecovered(Boolean(draftFormat));
   }, []);
 
   const markSaved = useCallback((info: FileInfo, content: string) => {
@@ -60,6 +62,7 @@ export function useDocument() {
     setSavedTranslations(translations);
     setFormat(info.format);
     setSavedFormat(info.format);
+    setRecovered(false);
   }, [translations]);
 
   const undo = useCallback(() => {

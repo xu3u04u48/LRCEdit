@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('desktop', {
   openReleases: () => ipcRenderer.invoke('app:open-releases'),
   openLyrics: () => ipcRenderer.invoke('lyrics:open'),
   saveLyrics: request => ipcRenderer.invoke('lyrics:save', request),
+  recoverDraft: () => ipcRenderer.invoke('draft:recover'),
+  writeDraft: draft => ipcRenderer.invoke('draft:write', draft),
   openAudio: () => ipcRenderer.invoke('audio:open'),
   translationStatus: () => ipcRenderer.invoke('translation:status'),
   installTranslation: request => ipcRenderer.invoke('translation:install', request),
@@ -44,7 +46,7 @@ contextBridge.exposeInMainWorld('desktop', {
     } catch {}
     return Promise.resolve({ ok: false, error: '無法讀取拖入的檔案，請從檔案總管拖入本機音訊檔案。' });
   },
-  confirmUnsaved: () => ipcRenderer.invoke('document:confirm'),
+  confirmUnsaved: keepDraft => ipcRenderer.invoke('document:confirm', keepDraft),
   setDirty: dirty => ipcRenderer.send('document:dirty', dirty),
   closeWindow: () => ipcRenderer.send('window:close'),
   ...(process.platform === 'win32' && {

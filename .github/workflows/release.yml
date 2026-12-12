@@ -54,6 +54,18 @@ jobs:
       - run: npm run build
       - name: 打包 Windows x64
         run: node ./node_modules/electron-builder/cli.js --win nsis --x64 --publish never --config.electronDist=node_modules/electron/dist
+      - name: 核對 Windows 執行檔名稱與描述
+        shell: pwsh
+        run: |
+          $exe = Get-Item -LiteralPath 'release/win-unpacked/LRCEdit.exe' -ErrorAction Stop
+          $description = $exe.VersionInfo.FileDescription
+          $product = $exe.VersionInfo.ProductName
+          if ($exe.Name -cne 'LRCEdit.exe' -or $description -cne 'LRCEdit' -or $product -cne 'LRCEdit') {
+            throw "執行檔資訊不符：$($exe.Name) / $description / $product"
+          }
+          $details = "Windows executable: $($exe.Name) | File description: $description | Product name: $product"
+          Write-Output $details
+          $details | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
       - name: 發佈 GitHub Release
         shell: pwsh
         env:

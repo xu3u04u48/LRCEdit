@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
+import type { DraftSnapshot } from './desktop';
 import { AlertCircle, Check, Copy, Eraser, FilePlus, FolderOpen, Keyboard, Languages, LoaderCircle, Minus, Music2, Plus, Redo2, Save, Settings2, Sparkles, Square, Undo2, Upload, X } from 'lucide-react';
 import { Modal } from './components/Modal';
 import { LyricsTable } from './components/LyricsTable';
@@ -36,8 +37,14 @@ export default function App() {
   const editor = useRef<HTMLElement>(null);
   const lock = useRef(false);
   const dragDepth = useRef(0);
+  const recovery = useRef<ReturnType<typeof window.desktop.recoverDraft> | null>(null);
+  const latestDraft = useRef<DraftSnapshot | null>(null);
+  const attemptedDraft = useRef<DraftSnapshot | null>(null);
+  const draftWriting = useRef(false);
   const [selected, setSelected] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [loadingDraft, setLoadingDraft] = useState(() => Boolean(window.desktop?.recoverDraft));
+  const busy = working || loadingDraft;
   const [dragging, setDragging] = useState(false);
   const [focused, setFocused] = useState(() => document.hasFocus());
   const [maximized, setMaximized] = useState(false);
@@ -55,6 +62,9 @@ export default function App() {
   const audioUrl = audio.file?.url || null;
   const fileName = doc.file?.name || (audio.file ? audio.file.name.replace(/\.[^.]+$/, '') + '.lrc' : '未命名.lrc');
   const dirty = doc.dirty || audioUrl !== savedAudioUrl || audioSaveFailed;
+  const snapshot = useMemo<DraftSnapshot | null>(() => dirty ? {
+    id: doc.file?.id || null, text: doc.text, format: doc.format, audioUrl, translations: geminiRecords(doc.lines)
+  } : null, [dirty, doc.file, doc.text, doc.format, audioUrl, doc.lines]);
   const rows = useMemo(() => doc.lines.map(line => ({ ...line, parsed: parseLine(line.raw) })), [doc.lines]);
   const selectedRow = rows.find(row => row.id === selected) || rows.find(row => row.parsed.kind !== 'meta') || rows[0];
   const selectedId = selectedRow.id;
@@ -89,6 +99,53 @@ export default function App() {
   const encodingLabel = doc.format.encoding.toUpperCase() + (doc.format.bom ? ' BOM' : '');
 
   useEffect(() => {
+    if (!window.desktop?.recoverDraft) return;
+    let active = true;
+    recovery.current ??= window.desktop.recoverDraft();
+    void recovery.current.then(result => {
+      if (!active) return;
+      if (!result.ok) { setError('無法讀取本機草稿：' + result.error); return; }
+      if (!result.value) return;
+      const { text, file, translations, format, audio: linkedAudio, warning } = result.value;
+      doc.reset(text, file, false, translations, format);
+      if (linkedAudio) audio.load(linkedAudio);
+      setNotice('已復原本機草稿，尚未儲存至歌詞檔');
+      if (warning) setError(warning);
+    }).catch(() => {
+      if (active) setError('無法讀取本機草稿。');
+    }).finally(() => { if (active) setLoadingDraft(false); });
+    return () => { active = false; };
+  }, []);
+
+  const writeRecovery = useCallback(async (value: DraftSnapshot | null) => {
+    const result = await window.desktop.writeDraft(value);
+    if (!result.ok) throw new Error(result.error);
+  }, []);
+
+  useLayoutEffect(() => {
+    latestDraft.current = snapshot;
+    if (!loadingDraft && !snapshot && attemptedDraft.current && typeof window.desktop?.writeDraft === 'function') {
+      attemptedDraft.current = null;
+      void writeRecovery(null).catch(() => report('無法清除本機草稿。'));
+    }
+  }, [snapshot, loadingDraft, writeRecovery, report]);
+
+  useEffect(() => {
+    if (loadingDraft || !dirty || !window.desktop?.writeDraft) return;
+    const backup = () => {
+      const value = latestDraft.current;
+      if (lock.current || draftWriting.current || !value || value === attemptedDraft.current) return;
+      attemptedDraft.current = value;
+      draftWriting.current = true;
+      void writeRecovery(value).catch(cause => report('無法備份本機草稿：' +
+        (cause instanceof Error ? cause.message : '請確認本機資料夾可寫入。'))).finally(() => { draftWriting.current = false; });
+    };
+    backup();
+    const interval = window.setInterval(backup, 750);
+    return () => window.clearInterval(interval);
+  }, [loadingDraft, dirty, writeRecovery, report]);
+
+  useEffect(() => {
     document.title = (dirty ? '● ' : '') + fileName + ' — LRCEdit';
   }, [dirty, fileName]);
 
@@ -111,7 +168,7 @@ export default function App() {
   }, []);
 
   const run = async (action: () => Promise<void>) => {
-    if (lock.current) return;
+    if (loadingDraft || lock.current) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -147,16 +204,20 @@ export default function App() {
       throw new Error('歌詞文字已儲存，但桌面程式尚未套用所選編碼。請完整關閉並重新開啟 LRCEdit 後再儲存。');
     }
     setNotice('已儲存 ' + result.value.name);
+    if (result.value.warning) setError(result.value.warning);
     return true;
   };
 
-  const canLeave = async () => {
+  const canLeave = async (closing = false) => {
     if (!dirty) return true;
     audio.element.current?.pause();
-    const result = await window.desktop.confirmUnsaved();
+    const keepDraft = closing && typeof window.desktop.writeDraft === 'function';
+    const result = await window.desktop.confirmUnsaved(keepDraft);
     if (!result.ok) throw new Error(result.error);
     if (result.value === 'cancel') return false;
-    return result.value === 'save' ? save() : true;
+    if (result.value === 'save') return save();
+    if (keepDraft) await writeRecovery(result.value === 'keep' ? snapshot : null);
+    return true;
   };
 
   const openLyrics = () => run(async () => {
@@ -204,7 +265,7 @@ export default function App() {
     if (result.value) audio.load(result.value);
   });
 
-  const close = () => run(async () => { if (await canLeave()) window.desktop.closeWindow(); });
+  const close = () => run(async () => { if (await canLeave(true)) window.desktop.closeWindow(); });
   useEffect(() => window.desktop?.onCloseRequest(() => { void close(); }));
 
   const dragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -326,7 +387,7 @@ export default function App() {
 
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || lock.current || dialog || !document.hasFocus()) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || busy || lock.current || dialog || !document.hasFocus()) return;
       const element = event.target as HTMLElement;
       const typing = element.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName);
       const modifier = event.ctrlKey || event.metaKey;

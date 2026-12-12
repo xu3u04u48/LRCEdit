@@ -2,8 +2,9 @@ const { app, BrowserWindow, dialog, ipcMain, protocol, Menu, shell } = require('
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { readLyrics, encode, atomicWrite } = require('./files.cjs');
+const { createDraftStore, validSnapshot } = require('./draft.cjs');
 const { serveAudio } = require('./audio.cjs');
 const { readSession, writeSession, validTranslations } = require('./session.cjs');
 const { readAudioInfo } = require('./audio-info.cjs');
@@ -42,6 +43,8 @@ const devUrl = !app.isPackaged && process.env.LRC_DEV_URL === 'http://127.0.0.1:
 const rendererUrl = pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
 const filters = [{ name: 'LRC 歌詞', extensions: ['lrc'] }, { name: '文字檔案', extensions: ['txt'] }];
 const audioExtensions = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'webm'];
+const drafts = createDraftStore(path.join(app.getPath('userData'), 'recovery'));
+const digestLyrics = bytes => createHash('sha256').update(bytes).digest('hex');
 const fileErrors = {
   ENOENT: '找不到檔案或資料夾，可能已被移動或刪除。',
   EACCES: '沒有存取此位置的權限，請選擇其他檔案或另存位置。',
@@ -76,6 +79,43 @@ function handle(channel, callback, exclusive = true) {
 function describeDocument() {
   return { id: document.id, name: path.basename(document.path), path: document.path, format: document.format };
 }
+
+handle('draft:recover', async () => {
+  const candidate = await drafts.latest();
+  if (!candidate) return null;
+  const { text, format, translations, source, audioPath } = candidate.value;
+  const answer = await dialog.showMessageBox(window, {
+    type: 'question', title: '復原本機草稿', message: '發現未儲存的歌詞草稿。',
+    detail: `${source ? path.basename(source.path) : '未命名.lrc'} · ${candidate.modifiedAt.toLocaleString('zh-TW')}\n復原會載入編輯器，按「儲存」才會寫入歌詞檔。`,
+    buttons: ['復原草稿', '稍後處理', '捨棄草稿'], defaultId: 0, cancelId: 1, noLink: true
+  });
+  if (answer.response === 1) return null;
+  if (answer.response === 2) { await drafts.discard(candidate); return null; }
+
+  await drafts.claim(candidate);
+  document = source ? { ...source, id: randomUUID() } : null;
+  dirty = true;
+  let linkedAudio = null;
+  let warning;
+  audio = null;
+  if (audioPath) {
+    try { linkedAudio = await loadAudio(audioPath); }
+    catch { warning = '歌詞草稿已復原。無法載入原本的音訊，請重新選擇音訊檔。'; }
+  }
+  return { text, format, translations, file: document ? describeDocument() : null, audio: linkedAudio, warning };
+});
+
+handle('draft:write', request => {
+  if (request === null) return drafts.write(null);
+  if (!validSnapshot(request) || (request.id !== null && request.id !== document?.id) ||
+      (request.audioUrl !== null && (!audio || request.audioUrl !== `lrc-audio://track/${audio.id}`))) {
+    throw new Error('草稿資料或文件已變更，無法更新本機草稿。');
+  }
+  const { text, format, translations } = request;
+  const source = request.id === null ? null : { path: document.path, digest: document.digest, format: document.format };
+  const audioPath = request.audioUrl === null ? null : audio.path;
+  return drafts.write({ text, format: { encoding: format.encoding, bom: format.bom }, translations, source, audioPath });
+}, false);
 
 handle('recognition:status', () => recognition.status());
 handle('app:check-update', () => checkForUpdate(app.getVersion()), false);
@@ -126,7 +166,7 @@ handle('lyrics:open', async () => {
     warning = '歌詞已開啟，但音訊位置或編輯設定未能完整載入。請確認音訊位置與譯文；匯出檔內的文字仍保留。';
   }
   if (!linkedAudio) audio = null;
-  document = { id: randomUUID(), path: filePath, bytes: loaded.bytes, format: loaded.format };
+  document = { id: randomUUID(), path: filePath, digest: digestLyrics(loaded.bytes), format: loaded.format };
   return { ...describeDocument(), text: loaded.text, audio: linkedAudio, translations, warning };
 });
 
@@ -157,7 +197,7 @@ handle('lyrics:save', async request => {
   if (current && path.resolve(target).toLowerCase() === path.resolve(current.path).toLowerCase()) {
     let disk = null;
     try { disk = await fs.readFile(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (!disk || !disk.equals(current.bytes)) {
+    if (!disk || digestLyrics(disk) !== current.digest) {
       const answer = await dialog.showMessageBox(window, {
         type: 'warning', title: '原始檔案已變更',
         message: '此歌詞檔已被其他程式修改或移除。', detail: '覆寫會以目前編輯內容取代磁碟上的版本。選擇取消可保留內容並改用另存新檔。',
@@ -171,14 +211,17 @@ handle('lyrics:save', async request => {
       (format.encoding !== 'utf-8' && !format.bom)) throw new Error('請選擇 UTF-8 或帶有 BOM 的 UTF-16 編碼。');
   const bytes = encode(request.text, format);
   await atomicWrite(target, bytes);
-  document = { id: current?.id || randomUUID(), path: target, bytes, format };
+  document = { id: current?.id || randomUUID(), path: target, digest: digestLyrics(bytes), format };
   try { await writeSession(target, request.audioUrl === null ? null : audio.path, request.translations || []); }
   catch {
     dirty = true;
     return { ...describeDocument(), audioSaved: false, warning: '歌詞已儲存，但音訊位置或譯文設定儲存失敗。請確認軟體的 data 資料夾可寫入，再按儲存重試。' };
   }
+  let warning;
+  try { await drafts.write(null); }
+  catch { warning = '歌詞已儲存，但無法清除本機草稿。'; }
   dirty = false;
-  return { ...describeDocument(), audioSaved: true };
+  return { ...describeDocument(), audioSaved: true, warning };
 });
 
 async function loadAudio(filePath) {
@@ -201,13 +244,16 @@ handle('audio:open', async () => {
 
 handle('audio:drop', loadAudio);
 
-handle('document:confirm', async () => {
+handle('document:confirm', async keepDraft => {
+  const choices = keepDraft === true ? ['save', 'keep', 'discard', 'cancel'] : ['save', 'discard', 'cancel'];
+  const labels = { save: '儲存', keep: '保留草稿', discard: '不儲存', cancel: '取消' };
   const answer = await dialog.showMessageBox(window, {
     type: 'question', title: '尚有未儲存的變更', message: '要先儲存目前的歌詞與音訊位置嗎？',
-    detail: '選擇不儲存會捨棄目前尚未寫入檔案的歌詞或音訊位置變更。',
-    buttons: ['儲存', '不儲存', '取消'], defaultId: 0, cancelId: 2, noLink: true
+    detail: keepDraft === true ? '可保留本機草稿，下次開啟時選擇復原。選擇不儲存會捨棄目前的變更。' :
+      '選擇不儲存並離開目前文件會捨棄尚未寫入檔案的歌詞或音訊位置變更。',
+    buttons: choices.map(choice => labels[choice]), defaultId: 0, cancelId: choices.length - 1, noLink: true
   });
-  return ['save', 'discard', 'cancel'][answer.response];
+  return choices[answer.response];
 });
 
 ipcMain.on('document:dirty', (event, value) => {
