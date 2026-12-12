@@ -81,7 +81,9 @@ export function LyricsTable({ rows, selected, active, loopRows, loop, playingId,
           ) : (
             <>
               <button className="button secondary" disabled={busy || !loop.canStart} onClick={loop.playLine}><Repeat2 size={15} />循環本句</button>
-              <button className="button secondary" disabled={busy || !loop.canStart} onClick={loop.pickStart}>設定段落起點</button>
+              <button className="button secondary" disabled={busy || !loop.canStart} onClick={loop.pickStart}>
+                <span className="loop-ab-icon" aria-hidden="true">A/B</span>設定段落起點
+              </button>
             </>
           )}
           {(loop.picking || loop.active) &&
