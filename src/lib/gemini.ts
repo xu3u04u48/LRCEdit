@@ -1,5 +1,5 @@
 import type { TranslationMode } from '../desktop';
-import type { Line } from './lrc';
+import type { Line, ParsedLine } from './lrc';
 import { parseLine, serialize } from './lrc.ts';
 
 export interface GeminiItem { id: number; text: string }
@@ -9,7 +9,7 @@ export interface GeminiPlan { batches: GeminiSnapshot[][]; completed: Set<number
 export interface GeminiPreview { rows: GeminiSnapshot[]; results: GeminiResult[]; target: string; revision: number; verbatim?: boolean }
 export interface TranslationRecord { index: number; raw: string; translation: NonNullable<Line['translation']> }
 const stale = () => new Error('歌詞、時間軸、譯文或文件已變更，未套用舊結果。請重新翻譯。');
-const validText = (text: unknown): text is string => typeof text === 'string' && Boolean(text.trim()) && text.length <= 4000 &&
+export const isTranslationText = (text: unknown): text is string => typeof text === 'string' && Boolean(text.trim()) && text.length <= 4000 &&
   !/[\r\n\0]/.test(text) && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(text) &&
   !/^\s*\[(?:\d+:|[a-zA-Z][\w-]*:)/.test(text);
 
@@ -36,7 +36,7 @@ export function applyGeminiBatch(lines: Line[], batch: GeminiSnapshot[], results
   const expected = new Set(batch.map(row => row.id));
   const entries = new Map<number, string>();
   for (const result of results) {
-    if (!result || !expected.has(result.id) || entries.has(result.id) || !validText(result.translation)) throw new Error('Gemini 回填 ID 或譯文無效，本次未寫入。');
+    if (!result || !expected.has(result.id) || entries.has(result.id) || !isTranslationText(result.translation)) throw new Error('Gemini 回填 ID 或譯文無效，本次未寫入。');
     entries.set(result.id, verbatim ? result.translation : result.translation.trim());
   }
   const updates = new Map(batch.map(row => [row.lineId, { source: row.text, text: entries.get(row.id)!, target }]));
@@ -100,12 +100,16 @@ export function applyGeminiPreview(lines: Line[], preview: GeminiPreview, revisi
   return applyGeminiBatch(lines, preview.rows, preview.results, preview.target, preview.verbatim, mode);
 }
 
+export function activeTranslation(line: Line, parsed: ParsedLine = parseLine(line.raw)): Line['translation'] {
+  const entry = line.translation;
+  return entry && parsed.kind !== 'meta' && parsed.text.trim() && entry.source === parsed.text && isTranslationText(entry.text)
+    ? entry : undefined;
+}
+
 export function geminiRecords(lines: Line[]): TranslationRecord[] {
   return lines.flatMap((line, index) => {
-    const entry = line.translation;
-    const parsed = parseLine(line.raw);
-    return entry && parsed.kind !== 'meta' && parsed.text.trim() && entry.source === parsed.text && validText(entry.text)
-      ? [{ index, raw: line.raw, translation: entry }] : [];
+    const entry = activeTranslation(line);
+    return entry ? [{ index, raw: line.raw, translation: entry }] : [];
   });
 }
 
@@ -124,7 +128,7 @@ export function restoreGemini(lines: Line[], records: unknown): Line[] {
     const line = lines[record.index];
     const entry = record.translation;
     if (!line || typeof record.raw !== 'string' || record.raw.length > 10000 || !entry || typeof entry.source !== 'string' ||
-        !['zh-TW', 'zh-CN', 'ja', 'en', 'ko'].includes(entry.target) || !validText(entry.text)) continue;
+        !['zh-TW', 'zh-CN', 'ja', 'en', 'ko'].includes(entry.target) || !isTranslationText(entry.text)) continue;
     const parsed = parseLine(record.raw);
     if (parsed.kind === 'meta' || !parsed.text.trim() || entry.source !== parsed.text || `${record.raw} (${entry.text})` !== line.raw) continue;
     updates.set(record.index, { ...line, raw: record.raw, translation: { source: entry.source, text: entry.text, target: entry.target } });

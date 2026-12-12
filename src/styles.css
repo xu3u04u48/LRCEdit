@@ -341,7 +341,10 @@ input[type="range"] { cursor: pointer; accent-color: var(--accent); }
 .translation-tabs button[aria-selected="true"] { color: var(--accent-dark); border-bottom-color: var(--accent); font-weight: 600; }
 .translation-tabs button:disabled { opacity: .6; cursor: default; }
 [role="tabpanel"][hidden] { display: none; }
-.lyric-translation { color: var(--text-muted); font-weight: 400; }
+.lyric-translation { color: var(--text-muted); font-weight: 400; cursor: text; }
+.lyric-translation-editor { display: flex; align-items: center; min-width: 0; }
+.lyric-translation-editor .lyric-text { width: auto; max-width: 45%; flex-shrink: 0; }
+.lyric-translation-editor .lyric-input { flex: 1; }
 .gemini-options { display: grid; grid-template-columns: minmax(160px, 1fr) 2fr; gap: 16px; padding: 0; margin: 16px 0; border: 0; }
 .gemini-options select { display: block; width: 100%; min-height: 38px; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; }
 .gemini-key { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

@@ -2,7 +2,8 @@ import { Download, Languages, LoaderCircle } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RecognitionDevice, TranslationLine, TranslationMode, TranslationModel, TranslationProfile, TranslationProgress, TranslationResult, TranslationStatus } from '../desktop';
 import type { Line } from '../lib/lrc';
-import { parseLine, serialize } from '../lib/lrc';
+import { parseLine } from '../lib/lrc';
+import { exportGemini, geminiRecords } from '../lib/gemini';
 import { translationLines } from '../lib/translation';
 import { TranslationFrame } from './TranslationFrame';
 
@@ -80,7 +81,8 @@ export function TranslationDialog({ lines, apply, close }: Props) {
   const source = useMemo(() => lines.map(line => ({ id: line.id, parsed: parseLine(line.raw) }))
     .filter(line => line.parsed.kind !== 'meta' && line.parsed.text.trim()), [lines]);
   const previewLines = stage === 'final' ? result?.lines : result?.stages?.[stage];
-  const preview = useMemo(() => previewLines ? translationLines(lines, previewLines, mode) : [], [lines, previewLines, mode]);
+  const preview = useMemo(() => previewLines ? translationLines(lines, previewLines, mode, target) : [], [lines, previewLines, mode, target]);
+  const previewText = useMemo(() => exportGemini(preview), [preview]);
   const stageLabel = stage === 'draft' ? '初譯' : stage === 'polished' ? '潤飾' : '最終結果';
   const stageChanges = useMemo(() => {
     if (!result?.stages) return null;
@@ -90,7 +92,8 @@ export function TranslationDialog({ lines, apply, close }: Props) {
     };
     return { polish: changes(result.stages.draft, result.stages.polished), review: changes(result.stages.polished, result.lines) };
   }, [result]);
-  const changed = Boolean(result && serialize(preview) !== serialize(lines));
+  const changed = Boolean(result && (previewText !== exportGemini(lines) ||
+    JSON.stringify(geminiRecords(preview)) !== JSON.stringify(geminiRecords(lines))));
   const engine = status?.engines.find(item => item.id === device);
   const selectedModel = status?.models.find(item => item.id === model);
   const selectedProfile = status?.profiles.find(item => item.id === profile);
@@ -274,7 +277,7 @@ export function TranslationDialog({ lines, apply, close }: Props) {
           <option value="final">最終校對結果</option><option value="draft">初譯</option><option value="polished">潤飾結果</option>
         </select></label>}
         {stageChanges && <p className="dialog-note">潤飾調整 {stageChanges.polish} 行，校對調整 {stageChanges.review} 行；修改行數不代表品質提升。</p>}
-        <textarea className="recognition-preview" aria-label="翻譯套用結果預覽" value={serialize(preview)} readOnly spellCheck={false} />
+        <textarea className="recognition-preview" aria-label="翻譯套用結果預覽" value={previewText} readOnly spellCheck={false} />
         <p className="dialog-note">將套用目前預覽的「{stageLabel}」。時間軸與歌曲資訊保留，套用後可用 Ctrl Z 復原。請先校對譯文。</p>
       </div>}
       {!result && source.length > 0 && <div className="translation-source">

@@ -9,7 +9,7 @@ import { SongInfoDialog } from './components/SongInfoDialog';
 import { ToolsDialog } from './components/ToolsDialog';
 import { RecognitionDialog } from './components/RecognitionDialog';
 import { TranslationWorkspace } from './components/TranslationWorkspace';
-import { geminiRecords } from './lib/gemini';
+import { geminiRecords, isTranslationText } from './lib/gemini';
 import { useAudio } from './hooks/useAudio';
 import { useDocument } from './hooks/useDocument';
 import { useSync } from './hooks/useSync';
@@ -93,7 +93,7 @@ export default function App() {
     rows.slice(loopFirstIndex, loopLastIndex + 1).map(row => row.id)), [loopFirstIndex, loopLastIndex, rows]);
   const canLoop = !busy && audio.ready && selectedRow.parsed.stamps.length > 0;
   const loopDescription = loopBounds ? `A ${formatStamp(loopBounds.start, 3).slice(1, -1)} → B ${formatStamp(loopBounds.end, 3).slice(1, -1)}` :
-    pickingLoop ? `起點為第 ${loopFirstIndex + 1} 行，請選取同一行或之後的最後一行。` : '';
+    pickingLoop ? `起點為第 ${loopFirstIndex + 1} 行，可改設起點或選取同一行及之後的終點` : '';
   const currentIndex = useMemo(() => {
     let low = 0;
     let high = timeline.length;
@@ -351,7 +351,7 @@ export default function App() {
     if (lock.current) return;
     const kept = new Set(next.map(line => line.id));
     doc.update(() => next);
-    if (serialize(next) !== doc.text) sync.reset();
+    if (serialize(next) !== serialize(doc.lines)) sync.reset();
     if (!kept.has(selectedId)) {
       const following = doc.lines.slice(selectedIndex + 1).find(line => kept.has(line.id));
       setSelected(following?.id || next[next.length - 1].id);
@@ -361,6 +361,19 @@ export default function App() {
   const change = (id: string, raw: string) => {
     if (lock.current) return;
     doc.update(lines => lines.map(line => line.id === id ? { ...line, raw } : line), id);
+    setNotice('');
+  };
+  const changeTranslation = (id: string, text: string) => {
+    if (lock.current) return;
+    const row = rows.find(row => row.id === id);
+    const entry = row?.translation;
+    if (!entry || entry.source !== row.parsed.text || entry.text === text) return;
+    if (text.trim() && !isTranslationText(text)) {
+      report('請輸入有效的單行譯文，最多 4000 字元');
+      return;
+    }
+    doc.update(lines => lines.map(line => line.id === id && line.translation === entry
+      ? { ...line, translation: { ...entry, text } } : line), `translation:${id}`);
     setNotice('');
   };
   const insert = () => {
@@ -577,7 +590,7 @@ export default function App() {
             loop={audio.ready ? { picking: pickingLoop, active: Boolean(loopBounds), canStart: canLoop, canEnd: canLoop && selectedIndex >= loopFirstIndex,
               description: loopDescription, playLine: () => pickLoopStart(true), pickStart: () => pickLoopStart(false), pickEnd: pickLoopEnd, stop: stopLoop } : undefined}
             playingId={audio.playing ? current?.id : undefined} follow={autoAdvance && !pickingLoop} busy={busy} canSeek={audio.ready} canRemoveBlank={canRemoveBlank}
-            select={id => { doc.breakGroup(); setSelected(id); }} change={change} editTime={id => showDialog('time', id)}
+            select={id => { doc.breakGroup(); setSelected(id); }} change={change} changeTranslation={changeTranslation} editTime={id => showDialog('time', id)}
             seek={seekLine} insert={insert} remove={remove} removeBlank={removeBlank} breakGroup={doc.breakGroup} report={report} />
         </div>
 

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AudioLines, Pencil, Play, Plus, Repeat2, Tag, Trash2 } from 'lucide-react';
 import type { Line, ParsedLine } from '../lib/lrc';
+import { activeTranslation } from '../lib/gemini';
 
 export interface Row extends Line { parsed: ParsedLine }
 
@@ -27,6 +28,7 @@ interface Props {
   canRemoveBlank: boolean;
   select(id: string): void;
   change(id: string, text: string): void;
+  changeTranslation(id: string, text: string): void;
   editTime(id: string): void;
   seek(id: string): void;
   insert(): void;
@@ -37,11 +39,17 @@ interface Props {
 }
 
 export function LyricsTable({ rows, selected, active, loopRows, loop, playingId, follow, busy, canSeek, canRemoveBlank,
-  select, change, editTime, seek, insert, remove, removeBlank, breakGroup, report }: Props) {
+  select, change, changeTranslation, editTime, seek, insert, remove, removeBlank, breakGroup, report }: Props) {
   const container = useRef<HTMLDivElement>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; field: 'source' | 'translation' } | null>(null);
   const [tailSpace, setTailSpace] = useState(0);
   const scrollTarget = follow && playingId && !editing ? null : selected;
+  const selectedRow = rows.find(row => row.id === selected);
+  const canEditTranslation = Boolean(selectedRow && activeTranslation(selectedRow, selectedRow.parsed));
+  const editTranslation = (id: string) => {
+    select(id);
+    setEditing({ id, field: 'translation' });
+  };
 
   useLayoutEffect(() => {
     const list = container.current;
@@ -77,12 +85,15 @@ export function LyricsTable({ rows, selected, active, loopRows, loop, playingId,
             if (event.target instanceof Element && event.target.closest('button')) container.current?.focus({ preventScroll: true });
           }}>
           {loop.picking ? (
-            <button className="button primary" disabled={busy || !loop.canEnd} onClick={loop.pickEnd}>循環至此行</button>
+            <>
+              <button className="button secondary" disabled={busy || !loop.canStart} onClick={loop.pickStart}>改設起點</button>
+              <button className="button primary" disabled={busy || !loop.canEnd} onClick={loop.pickEnd}>循環至此行</button>
+            </>
           ) : (
             <>
               <button className="button secondary" disabled={busy || !loop.canStart} onClick={loop.playLine}><Repeat2 size={15} />循環本句</button>
               <button className="button secondary" disabled={busy || !loop.canStart} onClick={loop.pickStart}>
-                <span className="loop-ab-icon" aria-hidden="true">A/B</span>設定段落起點
+                <span className="loop-ab-icon" aria-hidden="true">A/B</span>設定循環段落
               </button>
             </>
           )}
@@ -93,6 +104,8 @@ export function LyricsTable({ rows, selected, active, loopRows, loop, playingId,
           {loop.description && <span className="loop-description" role="status">{loop.description}</span>}
         </div>}
         <div className="toolbar-group">
+          <button className="text-button" disabled={busy || !canEditTranslation} onClick={() => editTranslation(selected)}
+            title="在時間軸上編輯所選行的譯文"><Pencil size={15} />校對譯文</button>
           <button className="text-button" disabled={busy} title="在編輯焦點下方新增沒有時間軸的歌詞行" onClick={insert}><Plus size={15} />新增歌詞行</button>
           <button className="text-button danger-hover" disabled={busy || !canRemoveBlank} onClick={removeBlank}
             title="刪除全部空白行；保留有時間軸的行，可使用復原還原"><Trash2 size={15} />刪除空行</button>
@@ -105,6 +118,7 @@ export function LyricsTable({ rows, selected, active, loopRows, loop, playingId,
           const { parsed } = row;
           const meta = parsed.kind === 'meta';
           const content = meta ? row.raw : parsed.text;
+          const translation = activeTranslation(row, parsed);
           const empty = !meta && content.trim() === '';
           const isSelected = selected === row.id;
           const showPlaying = !isSelected && active.has(row.id);
@@ -119,7 +133,26 @@ export function LyricsTable({ rows, selected, active, loopRows, loop, playingId,
                   <span>{parsed.prefix || '--:--.--'}</span><Pencil size={12} />
                 </button>
               )}
-              {editing === row.id ? <input autoFocus className="lyric-input" aria-label={`第 ${index + 1} 行${meta ? '標籤' : '歌詞'}`} value={meta ? row.raw : parsed.text}
+              {editing?.id === row.id && editing.field === 'translation' && row.translation ? (
+                <div className="lyric-translation-editor">
+                  <span className="lyric-text" title={content}>{content}</span>
+                  <input autoFocus className="lyric-input" aria-label={`第 ${index + 1} 行譯文`} value={row.translation.text} spellCheck={false}
+                    disabled={busy} onChange={event => changeTranslation(row.id, event.target.value)}
+                    onBlur={() => { setEditing(null); breakGroup(); }}
+                    onKeyDown={event => {
+                      if (event.nativeEvent.isComposing || event.keyCode === 229 || !['Enter', 'Escape'].includes(event.key)) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      container.current?.focus({ preventScroll: true });
+                    }}
+                    onPaste={event => {
+                      if (/[\r\n]/.test(event.clipboardData.getData('text/plain'))) {
+                        event.preventDefault();
+                        report('這裡一次編輯一行譯文');
+                      }
+                    }} />
+                </div>
+              ) : editing?.id === row.id ? <input autoFocus className="lyric-input" aria-label={`第 ${index + 1} 行${meta ? '標籤' : '歌詞'}`} value={meta ? row.raw : parsed.text}
                 placeholder={meta ? '中繼資料標籤' : index === 0 ? '輸入歌詞，或點「貼上歌詞」一次匯入多行…' : '輸入歌詞…'}
                 disabled={busy} spellCheck={false} onFocus={() => select(row.id)} onBlur={() => { setEditing(null); breakGroup(); }}
                 onKeyDown={event => {
@@ -139,12 +172,14 @@ export function LyricsTable({ rows, selected, active, loopRows, loop, playingId,
                 }}
                 onChange={event => change(row.id, meta ? event.target.value : parsed.prefix + event.target.value)} /> : (
                 <button className={`lyric-text ${empty ? 'empty-lyric' : ''}`} disabled={busy}
-                  title={content + (row.translation?.source === parsed.text ? ` (${row.translation.text})` : '') + '（點兩下或按右鍵編輯原文）'}
+                  title={content + '（點兩下或按右鍵編輯原文）'}
                   onClick={event => { event.stopPropagation(); select(row.id); container.current?.focus(); }}
-                  onDoubleClick={() => setEditing(row.id)}
-                  onContextMenu={event => { event.preventDefault(); select(row.id); setEditing(row.id); }}>
+                  onDoubleClick={() => setEditing({ id: row.id, field: 'source' })}
+                  onContextMenu={event => { event.preventDefault(); select(row.id); setEditing({ id: row.id, field: 'source' }); }}>
                   {empty ? parsed.stamps.length ? '空白段落' : '空白行 · 點兩下編輯' : content}
-                  {!meta && row.translation?.source === parsed.text && <span className="lyric-translation"> ({row.translation.text})</span>}
+                  {translation && <span className="lyric-translation" title={`${translation.text}（點兩下編輯譯文）`}
+                    onDoubleClick={event => { event.stopPropagation(); editTranslation(row.id); }}
+                    onContextMenu={event => { event.preventDefault(); event.stopPropagation(); editTranslation(row.id); }}> ({translation.text})</span>}
                 </button>
               )}
               {!meta && parsed.stamps.length > 0 && <button className="icon-button row-play" title="從此行開始播放" disabled={busy || !canSeek}
