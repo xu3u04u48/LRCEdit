@@ -29,11 +29,11 @@ export function ToolsDialog({ format, busy, timed, canCompact, error, update, ch
   const encoding = format.encoding === 'utf-8' && format.bom ? 'utf-8-bom' : format.encoding;
   const [openError, setOpenError] = useState('');
   const updateMessage = 'message' in update && update.message ? update.message :
-    update.status === 'available' ? `有新版 ${update.latest}${update.canDownload ? '。' : '，可到 GitHub 下載。'}` :
+    update.status === 'available' ? `有新版 ${update.latest}${update.canDownload ? '' : '，可到 GitHub 下載'}` :
     update.status === 'downloading' ? `正在下載 ${update.latest} · ${update.percent}%` :
-    update.status === 'ready' ? `已下載並驗證 ${update.latest}。` :
+    update.status === 'ready' ? `已下載並驗證 ${update.latest}` :
     update.status === 'installing' ? '正在啟動安裝程式…' :
-    update.status === 'current' ? '目前沒有較新的正式版。' : '';
+    update.status === 'current' ? '目前沒有較新的正式版' : '';
   const updateBusy = ['checking', 'downloading', 'installing'].includes(update.status);
   const openReleases = async () => {
     setOpenError('');

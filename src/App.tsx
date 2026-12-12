@@ -18,7 +18,7 @@ import type { LoopPoint } from './lib/playbackLoop';
 import type { Line, SongInfo } from './lib/lrc';
 import { addLine, clearStamps, compactLyrics, formatStamp, getOffset, parseLine, removeBlankLines, removeLine, serialize, shiftLine, writeSongInfo } from './lib/lrc';
 
-type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'clear' | 'recognition' | 'translation' | null;
+type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'clear' | 'recognition' | 'translation' | 'update' | null;
 interface LoopSelection { first: LoopPoint; last?: LoopPoint }
 const shortcuts = [
   ['S / ↓', '標記目前歌詞時間'],
@@ -54,6 +54,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [update, setUpdate] = useState<UpdateStatus>({ status: 'idle' });
+  const [notifiedVersion, setNotifiedVersion] = useState('');
   const [hiddenUpdate, setHiddenUpdate] = useState('');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [fromTools, setFromTools] = useState(false);
@@ -114,7 +115,7 @@ export default function App() {
   const controlWindow = window.desktop?.controlWindow;
   const maximizeLabel = maximized ? '還原視窗' : '最大化';
   const encodingLabel = doc.format.encoding.toUpperCase() + (doc.format.bom ? ' BOM' : '');
-  const updateNotice = (update.status === 'available' || update.status === 'ready') && update.latest !== hiddenUpdate ? update : null;
+  const updateNotice = update.status === 'ready' && update.latest !== hiddenUpdate ? update : null;
 
   useEffect(() => {
     if (loadingDraft || typeof window.desktop?.onUpdateStatus !== 'function') return;
@@ -122,6 +123,14 @@ export default function App() {
     void window.desktop.checkForUpdate(true).then(result => { if (result.ok) setUpdate(result.value); }).catch(() => {});
     return unsubscribe;
   }, [loadingDraft]);
+
+  useEffect(() => {
+    if (update.status !== 'available' || update.latest === notifiedVersion || busy || lock.current ||
+        (dialog !== null && dialog !== 'tools')) return;
+    setNotifiedVersion(update.latest);
+    setFromTools(dialog === 'tools');
+    setDialog('update');
+  }, [update, busy, dialog, notifiedVersion]);
 
   useEffect(() => {
     if (!window.desktop?.recoverDraft) return;
@@ -436,7 +445,7 @@ export default function App() {
   };
   const closeDialog = () => {
     if (busy) return;
-    if (fromTools && (dialog === 'info' || dialog === 'help')) showDialog('tools');
+    if (fromTools && (dialog === 'info' || dialog === 'help' || dialog === 'update')) showDialog('tools');
     else setDialog(null);
   };
   const applyInfo = (info: SongInfo) => {
@@ -549,7 +558,7 @@ export default function App() {
         )}
         {updateNotice && (
           <div className="update-banner" role="status">
-            <span>{updateNotice.status === 'ready' ? '已下載更新' : '有新版'} LRCEdit {updateNotice.latest}</span>
+            <span>已下載更新 LRCEdit {updateNotice.latest}</span>
             <button className="button secondary" disabled={busy} onClick={() => showDialog('tools')}>查看更新</button>
             <button className="icon-button" aria-label="稍後處理更新" title="稍後處理" onClick={() => setHiddenUpdate(updateNotice.latest)}><X size={16} /></button>
           </div>
@@ -589,6 +598,14 @@ export default function App() {
         </footer>
       </main>
 
+      {dialog === 'update' && (
+        <Modal className="update-prompt" title="發現新版" description={`LRCEdit ${notifiedVersion} 已發行`} onClose={closeDialog}>
+          <div className="modal-actions">
+            <button className="button secondary" onClick={closeDialog}>稍後</button>
+            <button className="button primary" onClick={() => showDialog('tools')}>查看更新</button>
+          </div>
+        </Modal>
+      )}
       {dialog === 'info' && <SongInfoDialog lines={doc.lines} metadata={audio.file?.metadata} apply={applyInfo} close={closeDialog} />}
       {dialog === 'translation' && <TranslationWorkspace lines={doc.lines} getRevision={doc.getRevision}
         apply={next => { applyLines(next, '已套用翻譯歌詞，可使用復原還原'); setDialog(null); }}
