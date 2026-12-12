@@ -43,6 +43,7 @@ Windows x64 安裝程式的打包命令為 `npm run dist`，輸出至 `release/`
 - 從「工具 → 檢查更新」比對目前版本與 GitHub 上的最新正式版。檢查只查詢發行資訊。
 - 發行版位於私有儲存庫。可以按「GitHub 發行版」，以有權限的帳戶登入後下載。若要在程式內直接比對版本，請為本機設定 `LRCEDIT_GITHUB_TOKEN`，使用僅對本儲存庫授予 Contents 唯讀權限的 fine-grained token，然後重開 LRCEdit。
 - 發布時同步更新 `package.json` 與 `package-lock.json` 的版本，再推送同版本標籤（如 `v0.1.1`）。GitHub Actions 會在 Windows 打包，並將安裝檔附到 [GitHub 發行版](https://github.com/xu3u04u48/LRCEdit/releases)。
+- 若需手動發行已推送的版本，可在 [發佈 Windows 安裝檔工作流程](https://github.com/xu3u04u48/LRCEdit/actions/workflows/release.yml) 選擇「Run workflow」，再輸入版本標籤。
 
 ## 操作流程
 
