@@ -9,7 +9,7 @@
 1. 儲存目前文件，完整關閉並重開程式，讓更新後的桌面介面載入。
 2. 開啟／貼上原歌詞，載入對應音訊。
 3. 按時間同步區的「AI智慧對軸」，選 GPU／CPU 及歌曲語言。模型固定為 Whisper Medium Q5_0，運算固定為品質模式。
-4. 已下載的模型及引擎可直接沿用；沒有安裝時才需要按下載。
+4. 已下載的模型及引擎可直接沿用，缺少時按「下載模型與引擎」。若顯示「對軸需要 FFmpeg」，按「下載 FFmpeg」。安裝後可在同一個視窗開始對軸。
 5. 按「開始對軸」，完成後檢閱完整歌詞預覽與未對上的行號；需要重算時按「重新對軸」。
 6. 按「覆蓋歌詞」，以整份預覽結果取代編輯區原有歌詞，回到歌詞區試聽；Ctrl Z 可一次還原。
 
@@ -47,7 +47,7 @@
 - NVIDIA GPU 引擎（CUDA 12.4）：735,571,214 bytes；需要相容 NVIDIA 驅動。
 - CPU 引擎：9,168,428 bytes。GPU 分析失敗時可切換 CPU。
 - Windows x64；使用本機 FFmpeg，不需要 API Key，不上傳音訊。
-- FFmpeg 依序從 `data/recognition/tools/ffmpeg.exe` 與 PATH 尋找。
+- FFmpeg 依序從 `data/recognition/tools/ffmpeg.exe` 與 PATH 尋找。App 內下載使用 [Gyan.dev 的 Windows x64 Essentials 版](https://github.com/GyanD/codexffmpeg/releases/tag/9.1)，校驗壓縮檔大小與 SHA-256 後，將 `ffmpeg.exe` 安裝到本機工具資料夾。
 - 開發版資料在專案 `data/recognition`，封裝版在執行檔旁 `data/recognition`；資料夾須可寫入。
 - 引擎仍固定官方 b5907，模型仍固定 revision `5359861c739e955e79d9a303bcbc70fb988958b1`；新下載校驗 SHA-256 與大小。
 

@@ -40,6 +40,7 @@ export interface RecognitionProgress { requestId: string; stage: string; message
 export interface RecognitionStatus {
   folder: string;
   ffmpegAvailable: boolean;
+  ffmpegDownloadSize?: number;
   model: { label: string; file: string; size: number; installed: boolean };
   profile: { label: string; description: string };
   engines: { id: RecognitionDevice; label: string; size: number; installed: boolean }[];
@@ -116,7 +117,7 @@ declare global {
       openAudio(): Promise<Result<AudioFile | null>>;
       openDroppedAudio(file: File): Promise<Result<AudioFile>>;
       recognitionStatus(): Promise<Result<RecognitionStatus>>;
-      installRecognition(request: RecognitionSetup): Promise<Result<RecognitionStatus>>;
+      installRecognition(request: RecognitionSetup & { component?: 'ffmpeg' }): Promise<Result<RecognitionStatus>>;
       alignLyrics(request: RecognitionRequest): Promise<Result<RecognitionResult>>;
       cancelRecognition(requestId: string): Promise<Result<boolean>>;
       onRecognitionProgress(listener: (progress: RecognitionProgress) => void): () => void;

@@ -1,4 +1,4 @@
-import { LoaderCircle, Sparkles } from 'lucide-react';
+import { Download, LoaderCircle, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Line } from '../lib/lrc';
 import { getOffset, parseLine, serialize } from '../lib/lrc';
@@ -77,7 +77,7 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
     } catch { if (mounted.current) { setError('取消請求失敗，請稍後重試。'); setCanceling(false); closing.current = false; } }
   };
 
-  const perform = async (install: boolean, replace = false) => {
+  const perform = async (operation: 'align' | 'model' | 'ffmpeg', replace = false) => {
     if (jobId.current) return;
     const requestId = crypto.randomUUID();
     jobId.current = requestId;
@@ -85,10 +85,12 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
     setCanceling(false);
     setError('');
     setResult(null);
-    setProgress({ requestId, stage: 'prepare', message: install ? '正在準備下載' : '正在準備現有歌詞對時', percent: null });
+    const message = operation === 'align' ? '正在準備現有歌詞對時' : operation === 'ffmpeg' ? '正在準備下載 FFmpeg' : '正在準備下載';
+    setProgress({ requestId, stage: 'prepare', message, percent: null });
     try {
-      if (install) {
-        const response = await window.desktop.installRecognition({ requestId, device, replace });
+      if (operation !== 'align') {
+        const response = await window.desktop.installRecognition({ requestId, device,
+          ...(operation === 'ffmpeg' ? { component: 'ffmpeg' } : { replace }) });
         if (!mounted.current) return;
         if (!response.ok) throw new Error(response.error);
         setStatus(response.value);
@@ -136,10 +138,17 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
       {model && <p className="dialog-note recognition-weight-note">{model.file} · {megabytes(model.size)} MB（下載大小）{model.installed ? ' · 已下載' : ''}</p>}
       {!source.length && <p className="dialog-note">請先貼上或開啟歌詞，才能自動加入時間軸。</p>}
       {status && <ModelSetup working={working} installed={installed} size={status.model.size + (selectedEngine?.size || 0)}
-        title={installed ? '模型與引擎已就緒' : `首次需下載約 ${megabytes(downloadSize)} MB`} onClick={() => void perform(true, installed)}>
+        title={installed ? '模型與引擎已就緒' : `首次需下載約 ${megabytes(downloadSize)} MB`} onClick={() => void perform('model', installed)}>
         <p>{installed ? '沿用本機已下載的模型，對時時不需要連線。' : '下載來源：Whisper 官方 GitHub 與 Hugging Face；完成後可離線使用。'}</p>
-        {!status.ffmpegAvailable && <p className="recognition-warning">找不到 FFmpeg，請安裝並加入 PATH 後重開程式。</p>}
       </ModelSetup>}
+      {status && !status.ffmpegAvailable && <div className="recognition-setup">
+        <div><strong>對軸需要 FFmpeg</strong>
+          <p>{status.ffmpegDownloadSize ? `從 Gyan.dev 下載 Windows 版（約 ${megabytes(status.ffmpegDownloadSize)} MB），安裝後可直接對軸。`
+            : '請完整重開新版 LRCEdit，讓 App 內下載功能載入。'}</p>
+        </div>
+        {status.ffmpegDownloadSize && <Button variant="secondary" disabled={working}
+          onClick={() => void perform('ffmpeg')}><Download size={16} />下載 FFmpeg</Button>}
+      </div>}
       {progress && <div className="recognition-progress" role="status" aria-live="polite"><span>{progress.message}</span>{progress.percent !== null && <span>{progress.percent}%</span>}
         {working && <ProgressBar percent={progress.percent} label={progress.message} />}
       </div>}
@@ -159,7 +168,7 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
       <ModalActions>
         {working ? <CancelOperationButton canceling={canceling} onClick={() => void cancel()} />
           : <Button variant="secondary" onClick={close}>關閉</Button>}
-        <Button variant="secondary" disabled={working || !installed || !status?.ffmpegAvailable || !source.length} onClick={() => void perform(false)}>{working ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}{result ? '重新對軸' : '開始對軸'}</Button>
+        <Button variant="secondary" disabled={working || !installed || !status?.ffmpegAvailable || !source.length} onClick={() => void perform('align')}>{working ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}{result ? '重新對軸' : '開始對軸'}</Button>
         {result && <Button variant="primary" title="以預覽結果取代編輯區整份歌詞，可復原" disabled={working || changed === 0} onClick={() => apply(preview)}>覆蓋歌詞</Button>}
       </ModalActions>
     </Modal>

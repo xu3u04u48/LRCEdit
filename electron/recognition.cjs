@@ -17,6 +17,10 @@ const model = {
   label: 'Medium · Q5_0', file: 'ggml-medium-q5_0.bin', size: 539212467,
   hash: '19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f', dtw: 'medium'
 };
+const ffmpegBuild = {
+  url: 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip',
+  size: 119467219, hash: 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd'
+};
 const engines = {
   gpu: { label: 'NVIDIA GPU · CUDA 12.4', file: 'whisper-bin-win-cuda-12.4.0-x64.zip', size: 735571214, hash: '34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039' },
   cpu: { label: 'CPU · 通用模式', file: 'whisper-bin-x64.zip', size: 9168428, hash: 'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b' }
@@ -163,6 +167,7 @@ function createRecognition(sendProgress) {
   const jobs = path.join(folder, 'jobs');
   const engineFolder = device => path.join(folder, 'engines', `${release}-${device}`);
   const modelPath = path.join(folder, 'models', model.file);
+  const localFfmpeg = path.join(folder, 'tools', 'ffmpeg.exe');
 
   function validate(request) {
     if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('本機 AI 引擎目前支援 Windows x64。');
@@ -204,7 +209,7 @@ function createRecognition(sendProgress) {
 
   async function status() {
     return {
-      folder, ffmpegAvailable: Boolean(await ffmpegPath()),
+      folder, ffmpegAvailable: Boolean(await ffmpegPath()), ffmpegDownloadSize: ffmpegBuild.size,
       model: { label: model.label, file: model.file, size: model.size, installed: await isFile(modelPath, model.size) },
       profile: { label: quality.label, description: quality.description },
       engines: await Promise.all(Object.entries(engines).map(async ([id, value]) => ({ id, label: value.label, size: value.size, installed: Boolean(await executable(id)) })))
@@ -272,7 +277,7 @@ function createRecognition(sendProgress) {
       await fs.rename(partial, target);
     } catch (error) {
       if (job.signal.aborted) throw error;
-      if (error instanceof TypeError) throw new Error(`無法下載${label}。請確認可連線至 GitHub 與 Hugging Face。`);
+      if (error instanceof TypeError) throw new Error(`無法下載${label}。請確認可連線至 ${new URL(url).hostname}。`);
       throw error;
     }
   }
@@ -305,30 +310,55 @@ function createRecognition(sendProgress) {
     });
   }
 
-  async function findCli(directory, depth = 0) {
+  async function findExecutable(directory, name, depth = 0) {
     if (depth > 8) return null;
     for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
       const target = path.join(directory, entry.name);
-      if (entry.isFile() && entry.name.toLowerCase() === 'whisper-cli.exe') return target;
-      if (entry.isDirectory()) { const found = await findCli(target, depth + 1); if (found) return found; }
+      if (entry.isFile() && entry.name.toLowerCase() === name) return target;
+      if (entry.isDirectory()) { const found = await findExecutable(target, name, depth + 1); if (found) return found; }
     }
     return null;
   }
 
+  async function unpack(job, archive, destination) {
+    const script = await fs.readFile(path.join(__dirname, 'recognition-extract.ps1'), 'utf8');
+    const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    await runProcess(job, powershell, ['-NoProfile', '-NonInteractive', '-Command', `& { ${script} } -Archive $env:LRC_AI_ARCHIVE -Destination $env:LRC_AI_DESTINATION`],
+      undefined, { LRC_AI_ARCHIVE: archive, LRC_AI_DESTINATION: destination });
+    check(job);
+  }
+
+  async function installFfmpeg(job) {
+    if (!await ffmpegPath()) {
+      const archive = path.join(job.directory, 'ffmpeg.zip');
+      const unpacked = path.join(job.directory, 'ffmpeg');
+      await download(job, ffmpegBuild, ffmpegBuild.url, archive, 'FFmpeg');
+      notify(job, 'extract', '正在安裝 FFmpeg');
+      await unpack(job, archive, unpacked);
+      const executable = await findExecutable(unpacked, 'ffmpeg.exe');
+      if (!executable) throw new Error('FFmpeg 壓縮檔未包含 ffmpeg.exe。');
+      await fs.mkdir(path.dirname(localFfmpeg), { recursive: true });
+      if (!await isFile(localFfmpeg)) {
+        check(job);
+        await fs.rename(executable, localFfmpeg);
+      }
+    }
+    notify(job, 'done', 'FFmpeg 已就緒', 100);
+    return status();
+  }
+
   async function install(request) {
     return withJob(request, async job => {
+      if (request.component === 'ffmpeg') return installFfmpeg(job);
+      if (request.component !== undefined) throw new Error('不支援的安裝項目。');
       if (request.replace || !await executable(request.device)) {
         const asset = engines[request.device];
         const archive = path.join(job.directory, 'engine.zip');
         await download(job, asset, `https://github.com/ggml-org/whisper.cpp/releases/download/${release}/${asset.file}`, archive, '辨識引擎');
         notify(job, 'extract', '正在安裝本機引擎');
         const unpacked = path.join(job.directory, 'engine');
-        const script = await fs.readFile(path.join(__dirname, 'recognition-extract.ps1'), 'utf8');
-        const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-        await runProcess(job, powershell, ['-NoProfile', '-NonInteractive', '-Command', `& { ${script} } -Archive $env:LRC_AI_ARCHIVE -Destination $env:LRC_AI_DESTINATION`], undefined,
-          { LRC_AI_ARCHIVE: archive, LRC_AI_DESTINATION: unpacked });
-        check(job);
-        const cli = await findCli(unpacked);
+        await unpack(job, archive, unpacked);
+        const cli = await findExecutable(unpacked, 'whisper-cli.exe');
         if (!cli) throw new Error('引擎壓縮檔未包含 whisper-cli.exe。');
         const destination = engineFolder(request.device);
         await fs.mkdir(destination, { recursive: true });
@@ -422,7 +452,7 @@ function createRecognition(sendProgress) {
       const command = await executable(request.device);
       if (!command || !await isFile(modelPath, model.size)) throw new Error('請先下載 Whisper Medium 與運算引擎。');
       const ffmpeg = await ffmpegPath();
-      if (!ffmpeg) throw new Error('找不到 FFmpeg。請安裝並加入 PATH，或放入軟體 data/recognition/tools/ffmpeg.exe。');
+      if (!ffmpeg) throw new Error('找不到 FFmpeg，請在 AI 智慧對軸視窗下載。');
       const wave = path.join(job.directory, 'audio.wav');
       notify(job, 'convert', '正在準備對時音訊');
       await runProcess(job, ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', audio.path, '-map', '0:a:0', '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wave]);

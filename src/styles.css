@@ -307,7 +307,6 @@ input[type="range"] { cursor: pointer; accent-color: var(--accent); }
 .recognition-setup { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding: 12px; border-radius: var(--radius); background: var(--surface-alt); }
 .recognition-setup strong { font-size: 14px; font-weight: 600; }
 .recognition-setup p { margin-top: 4px; color: var(--text-muted); font-size: 12px; line-height: 20px; }
-.recognition-setup .recognition-warning { color: var(--warning); }
 .recognition-setup button { flex-shrink: 0; color: var(--accent-dark); }
 .recognition-progress { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; font-size: 13px; color: var(--text-muted); }
 .recognition-progress progress { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; accent-color: var(--accent); }

@@ -25,7 +25,7 @@ LRCEdit 是繁體中文的 Windows 歌詞編輯器。載入歌詞和本機音訊
 
 ### AI 智慧對軸
 
-使用本機 Whisper 模型比對音訊和已載入的歌詞，為匹配到的行更新時間戳。確認預覽後才套用，原文、行序及中繼標籤會保留。可選 CPU 或 NVIDIA GPU，首次使用需下載模型與引擎，並準備 FFmpeg。 [設定與對軸限制](docs/AI_RECOGNITION.md)
+使用本機 Whisper 模型比對音訊和已載入的歌詞，為匹配到的行更新時間戳。確認預覽後才套用，原文、行序及中繼標籤會保留。可選 CPU 或 NVIDIA GPU，缺少模型、引擎或 FFmpeg 時可在對軸視窗下載。 [設定與對軸限制](docs/AI_RECOGNITION.md)
 
 ## AI 翻譯與雙語校對
 
