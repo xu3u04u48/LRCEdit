@@ -20,9 +20,7 @@ contextBridge.exposeInMainWorld('desktop', {
   translateLyrics: request => ipcRenderer.invoke('translation:run', request),
   cancelTranslation: requestId => ipcRenderer.invoke('translation:cancel', requestId),
   geminiStatus: () => ipcRenderer.invoke('gemini:status'),
-  startGeminiSong: request => ipcRenderer.invoke('gemini:song', request),
-  alignGeminiSong: request => ipcRenderer.invoke('gemini:song-align', request),
-  stopGeminiSong: id => ipcRenderer.invoke('gemini:song-stop', id),
+  translateGeminiSong: request => ipcRenderer.invoke('gemini:song-translate', request),
   cancelGemini: requestId => ipcRenderer.invoke('gemini:cancel', requestId),
   geminiHelp: page => ipcRenderer.invoke('gemini:help', page),
   onGeminiProgress: listener => {

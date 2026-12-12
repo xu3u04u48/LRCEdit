@@ -134,9 +134,7 @@ handle('translation:status', () => translation.status());
 handle('translation:install', request => translation.install(request));
 handle('translation:run', request => translation.translate(request));
 handle('gemini:status', () => ({ ...geminiFor().status(), modelSelectionSupported: true }));
-handle('gemini:song', request => geminiFor(request?.model).startSong(request));
-handle('gemini:song-align', request => geminiFor(request?.model).alignSong(request));
-handle('gemini:song-stop', id => [...geminis.values()].some(instance => instance.stopSong(id)));
+handle('gemini:song-translate', request => geminiFor(request?.model).translateSong(request));
 handle('gemini:help', page => {
   const links = { apikey: 'https://aistudio.google.com/apikey', projects: 'https://aistudio.google.com/projects' };
   if (typeof page !== 'string' || !Object.hasOwn(links, page)) throw new Error('無效的說明頁面。');

@@ -79,12 +79,7 @@ export interface TranslationStatus {
   engines: { id: RecognitionDevice; label: string; size: number; installed: boolean }[];
 }
 
-export interface GeminiStatus { model: string; modelSelectionSupported: boolean; keyConfigured: boolean; singleRequestSupported: boolean; browserKeySupported: boolean; promptSupported: boolean; songTranslationSupported: boolean }
-export interface GeminiSong {
-  id: string; model: string; target: string; stage: 'sentence' | 'complete'; requests: 1 | 2; elapsedMs: number;
-  units: { id: number; ids: number[]; translation: string }[];
-  aligned: { id: number; translation: string }[];
-}
+export interface GeminiStatus { model: string; modelSelectionSupported: boolean; keyConfigured: boolean; singleRequestSupported: boolean; browserKeySupported: boolean; promptSupported: boolean }
 export interface SavedTranslation { index: number; raw: string; translation: { source: string; text: string; target: string } }
 export interface DraftSnapshot {
   id: string | null;
@@ -127,9 +122,7 @@ declare global {
       translateLyrics(request: TranslationRequest): Promise<Result<TranslationResult>>;
       cancelTranslation(requestId: string): Promise<Result<boolean>>;
       geminiStatus(): Promise<Result<GeminiStatus>>;
-      startGeminiSong(request: { requestId: string; target: string; items: { id: number; text: string }[]; apiKey?: string; prompt?: string; model?: string }): Promise<Result<GeminiSong>>;
-      alignGeminiSong(request: { requestId: string; sessionId: string; confirmed: true; apiKey?: string; model?: string }): Promise<Result<GeminiSong>>;
-      stopGeminiSong(id: string): Promise<Result<boolean>>;
+      translateGeminiSong(request: { requestId: string; target: string; items: { id: number; text: string }[]; apiKey?: string; prompt?: string; model?: string }): Promise<Result<{ id: number; translation: string }[]>>;
       cancelGemini(requestId: string): Promise<Result<boolean>>;
       geminiHelp(page: 'apikey' | 'projects'): Promise<Result<void>>;
       onGeminiProgress(listener: (progress: RecognitionProgress) => void): () => void;
