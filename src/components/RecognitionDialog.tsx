@@ -3,18 +3,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Line } from '../lib/lrc';
 import { getOffset, parseLine, serialize } from '../lib/lrc';
 import { alignmentLines } from '../lib/recognition';
-import type { AudioFile, RecognitionDevice, RecognitionModel, RecognitionProfile, RecognitionProgress, RecognitionResult, RecognitionStatus } from '../desktop';
+import type { AudioFile, RecognitionDevice, RecognitionProgress, RecognitionResult, RecognitionStatus } from '../desktop';
 import { Modal, ModalActions } from './Modal';
 import { AiInputSummary, Button, CancelOperationButton, DialogError, LyricsPreview, LyricsResult, ProgressBar, SelectField } from './UiControls';
-import { DeviceSelect, megabytes, ModelSelect, ModelSetup } from './ModelControls';
+import { DeviceSelect, megabytes, ModelSetup } from './ModelControls';
 
 interface Props { audio: AudioFile; lines: Line[]; apply(lines: Line[]): void; close(): void }
 
 export function RecognitionDialog({ audio, lines, apply, close }: Props) {
   const [status, setStatus] = useState<RecognitionStatus | null>(null);
-  const [model, setModel] = useState<RecognitionModel>('turbo');
   const [device, setDevice] = useState<RecognitionDevice>('gpu');
-  const [profile, setProfile] = useState<RecognitionProfile>('balanced');
   const [language, setLanguage] = useState('auto');
   const [result, setResult] = useState<RecognitionResult | null>(null);
   const [progress, setProgress] = useState<RecognitionProgress | null>(null);
@@ -27,14 +25,20 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
   const source = useMemo(() => lines.map((line, index) => ({ id: line.id, number: index + 1, parsed: parseLine(line.raw) }))
     .filter(line => line.parsed.kind !== 'meta' && line.parsed.text.trim()), [lines]);
   const preview = useMemo(() => result ? alignmentLines(lines, result.matches) : [], [lines, result]);
-  const changed = preview.filter((line, index) => line.raw !== lines[index].raw).length;
+  const changed = preview.filter((line, index) => line !== lines[index]).length;
   const offset = getOffset(lines) / 1000;
-  const unmatched = result ? source.filter(line => !result.matches.some(match => match.id === line.id && match.text === line.parsed.text && match.start !== null && match.start + offset >= 0)) : [];
-  const selectedModel = status?.models.find(item => item.id === model);
+  const timed = new Map(result?.matches.filter(match => match.start !== null && Number.isFinite(match.start) &&
+    match.start + offset >= 0).map(match => [match.id, match]));
+  const unmatched = result ? source.filter(line => timed.get(line.id)?.text !== line.parsed.text) : [];
+  const estimated = source.filter(line => {
+    const match = timed.get(line.id);
+    return match?.estimated && match.text === line.parsed.text;
+  });
+  const beatAssisted = estimated.filter(line => timed.get(line.id)?.beatAssisted);
+  const model = status?.model;
   const selectedEngine = status?.engines.find(item => item.id === device);
-  const selectedProfile = status?.profiles.find(item => item.id === profile);
-  const installed = Boolean(selectedModel?.installed && selectedEngine?.installed);
-  const downloadSize = (selectedModel?.installed ? 0 : selectedModel?.size || 0) + (selectedEngine?.installed ? 0 : selectedEngine?.size || 0);
+  const installed = Boolean(model?.installed && selectedEngine?.installed);
+  const downloadSize = (model?.installed ? 0 : model?.size || 0) + (selectedEngine?.installed ? 0 : selectedEngine?.size || 0);
 
   useEffect(() => {
     mounted.current = true;
@@ -48,7 +52,7 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
     void window.desktop.recognitionStatus().then(response => {
       if (!mounted.current) return;
       if (response.ok) {
-        if (!Array.isArray(response.value.profiles) || !response.value.profiles.length) {
+        if (!response.value.model || !response.value.profile) {
           setError('模型與運算模式的桌面介面尚未更新，請先儲存並完整重開程式。');
           return;
         }
@@ -84,12 +88,12 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
     setProgress({ requestId, stage: 'prepare', message: install ? '正在準備下載' : '正在準備現有歌詞對時', percent: null });
     try {
       if (install) {
-        const response = await window.desktop.installRecognition({ requestId, model, device, replace });
+        const response = await window.desktop.installRecognition({ requestId, device, replace });
         if (!mounted.current) return;
         if (!response.ok) throw new Error(response.error);
         setStatus(response.value);
       } else {
-        const response = await window.desktop.alignLyrics({ requestId, model, device, profile, audioUrl: audio.url, language,
+        const response = await window.desktop.alignLyrics({ requestId, device, audioUrl: audio.url, language,
           lyrics: source.map(line => ({ id: line.id, text: line.parsed.text })) });
         if (!mounted.current) return;
         if (!response.ok) throw new Error(response.error);
@@ -122,21 +126,16 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
       <AiInputSummary icon={<Sparkles size={18} />} text={audio.name} title={audio.name} service="本機離線對時" />
       <div className="alignment-summary">現有歌詞 {source.length} 行 · 文字與行序保留</div>
       <fieldset className="recognition-options" disabled={working || !status}>
-        <ModelSelect label="模型權重" value={model} options={status?.models} fallback={{ id: 'turbo', label: 'Large v3 Turbo · Q5_0' }}
-          onChange={value => { setModel(value as RecognitionModel); setResult(null); setProgress(null); }} />
         <DeviceSelect value={device} options={status?.engines} fallback="NVIDIA GPU"
           onChange={value => { setDevice(value); setResult(null); setProgress(null); }} />
-        <SelectField label="運算模式" value={profile} onChange={event => { setProfile(event.target.value as RecognitionProfile); setResult(null); setProgress(null); }}>
-          {(status?.profiles || [{ id: 'balanced', label: '平衡' }]).map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
-        </SelectField>
         <SelectField label="歌曲語言" value={language} onChange={event => { setLanguage(event.target.value); setResult(null); }}>
           <option value="auto">自動偵測</option><option value="ja">日文</option><option value="zh">中文</option><option value="en">英文</option><option value="ko">韓文</option><option value="fr">法文</option><option value="de">德文</option><option value="es">西班牙文</option>
         </SelectField>
       </fieldset>
-      {selectedProfile && <p className="dialog-note recognition-mode-note">{selectedProfile.description} 模式切換不需重新下載模型。</p>}
-      {selectedModel && <p className="dialog-note recognition-weight-note">{selectedModel.file} · {megabytes(selectedModel.size)} MB（下載大小，非記憶體用量）。</p>}
+      {status && <p className="dialog-note recognition-mode-note">Whisper {status.model.label} · {status.profile.label}模式。{status.profile.description}</p>}
+      {model && <p className="dialog-note recognition-weight-note">{model.file} · {megabytes(model.size)} MB（下載大小）{model.installed ? ' · 已下載' : ''}</p>}
       {!source.length && <p className="dialog-note">請先貼上或開啟歌詞，才能自動加入時間軸。</p>}
-      {status && <ModelSetup working={working} installed={installed} size={(selectedModel?.size || 0) + (selectedEngine?.size || 0)}
+      {status && <ModelSetup working={working} installed={installed} size={status.model.size + (selectedEngine?.size || 0)}
         title={installed ? '模型與引擎已就緒' : `首次需下載約 ${megabytes(downloadSize)} MB`} onClick={() => void perform(true, installed)}>
         <p>{installed ? '沿用本機已下載的模型，對時時不需要連線。' : '下載來源：Whisper 官方 GitHub 與 Hugging Face；完成後可離線使用。'}</p>
         {!status.ffmpegAvailable && <p className="recognition-warning">找不到 FFmpeg，請安裝並加入 PATH 後重開程式。</p>}
@@ -145,9 +144,16 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
         {working && <ProgressBar percent={progress.percent} label={progress.message} />}
       </div>}
       {error && <DialogError>{error}</DialogError>}
-      {result && <LyricsResult title={`預覽結果 · 更新 ${changed} 行時間軸`} summary={`語言：${result.language}`}>
+      {result && <LyricsResult title={`預覽結果 · 更新 ${changed} 行時間軸`}
+        summary={`語言：${result.language} · ${result.bpm ? `約 ${result.bpm} BPM` : '未偵測到穩定節拍'}`}>
         <LyricsPreview label="覆蓋前的完整歌詞預覽" value={serialize(preview)} />
+        {estimated.length > 0 && <p className="alignment-unmatched">推估起點的行 {estimated.slice(0, 30).map(line => line.number).join('、')}{estimated.length > 30 ? ` 等 ${estimated.length} 行` : ''}。{beatAssisted.length > 0 && `其中 ${beatAssisted.length} 行採用節拍輔助。`}請校對起點後再套用。</p>}
         {unmatched.length > 0 && <p className="alignment-unmatched">以下行未找到可靠時間，會維持原狀：{unmatched.slice(0, 30).map(line => line.number).join('、')}{unmatched.length > 30 ? ` 等 ${unmatched.length} 行` : ''}。可在歌詞區手動標記。</p>}
+        {result.diagnostic && <details className="dialog-note">
+          <summary>對軸診斷資料</summary>
+          <p>包含本次歌詞及辨識文字。點入下方資料後，可按 Ctrl+A、Ctrl+C 複製。</p>
+          <LyricsPreview label="本次對軸診斷資料" value={result.diagnostic} />
+        </details>}
         <p className="dialog-note">按「覆蓋歌詞」會以整份預覽結果取代編輯區內容，可使用 Ctrl Z 復原。</p>
       </LyricsResult>}
       <ModalActions>

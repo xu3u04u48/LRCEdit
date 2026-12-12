@@ -29,19 +29,19 @@ export interface AudioFile {
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
-export type RecognitionModel = 'turbo' | 'medium-q5';
 export type RecognitionDevice = 'gpu' | 'cpu';
-export type RecognitionProfile = 'fast' | 'balanced' | 'quality';
-export interface RecognitionSetup { requestId: string; model: RecognitionModel; device: RecognitionDevice; replace?: boolean }
-export interface RecognitionRequest extends RecognitionSetup { audioUrl: string; language: string; profile?: RecognitionProfile; lyrics: { id: string; text: string }[] }
-export interface LyricTiming { id: string; text: string; start: number | null; confidence: number }
-export interface RecognitionResult { audioUrl: string; language: string; matches: LyricTiming[] }
+export interface RecognitionSetup { requestId: string; device: RecognitionDevice; replace?: boolean }
+export interface RecognitionRequest extends RecognitionSetup {
+  audioUrl: string; language: string; lyrics: { id: string; text: string }[];
+}
+export interface LyricTiming { id: string; text: string; start: number | null; confidence: number; estimated?: boolean; beatAssisted?: boolean; repaired?: boolean }
+export interface RecognitionResult { audioUrl: string; language: string; matches: LyricTiming[]; bpm?: number; diagnostic?: string }
 export interface RecognitionProgress { requestId: string; stage: string; message: string; percent: number | null }
 export interface RecognitionStatus {
   folder: string;
   ffmpegAvailable: boolean;
-  models: { id: RecognitionModel; label: string; file: string; size: number; installed: boolean }[];
-  profiles: { id: RecognitionProfile; label: string; description: string }[];
+  model: { label: string; file: string; size: number; installed: boolean };
+  profile: { label: string; description: string };
   engines: { id: RecognitionDevice; label: string; size: number; installed: boolean }[];
 }
 
@@ -81,18 +81,21 @@ export interface TranslationStatus {
 
 export interface GeminiStatus { model: string; modelSelectionSupported: boolean; keyConfigured: boolean; singleRequestSupported: boolean; browserKeySupported: boolean; promptSupported: boolean }
 export interface SavedTranslation { index: number; raw: string; translation: { source: string; text: string; target: string } }
+export interface SavedTimingReview { index: number; raw: string; stamps: number[] }
 export interface DraftSnapshot {
   id: string | null;
   text: string;
   format: Format;
   audioUrl: string | null;
   translations: SavedTranslation[];
+  timingReviews?: SavedTimingReview[];
 }
 
 export interface RecoveredDraft {
   text: string;
   format: Format;
   translations: SavedTranslation[];
+  timingReviews?: SavedTimingReview[];
   file: FileInfo | null;
   audio: AudioFile | null;
   warning?: string;
@@ -106,8 +109,8 @@ declare global {
       installUpdate(): Promise<Result<UpdateStatus>>;
       onUpdateStatus(listener: (status: UpdateStatus) => void): () => void;
       openReleases(): Promise<Result<void>>;
-      openLyrics(): Promise<Result<(FileInfo & { text: string; audio?: AudioFile | null; translations?: SavedTranslation[]; warning?: string }) | null>>;
-      saveLyrics(request: { id: string | null; text: string; saveAs: boolean; format: Format; audioUrl: string | null; translations?: SavedTranslation[] }): Promise<Result<(FileInfo & { audioSaved: boolean; warning?: string }) | null>>;
+      openLyrics(): Promise<Result<(FileInfo & { text: string; audio?: AudioFile | null; translations?: SavedTranslation[]; timingReviews?: SavedTimingReview[]; warning?: string }) | null>>;
+      saveLyrics(request: { id: string | null; text: string; saveAs: boolean; format: Format; audioUrl: string | null; translations?: SavedTranslation[]; timingReviews?: SavedTimingReview[] }): Promise<Result<(FileInfo & { audioSaved: boolean; warning?: string }) | null>>;
       recoverDraft(): Promise<Result<RecoveredDraft | null>>;
       writeDraft(draft: DraftSnapshot | null): Promise<Result<void>>;
       openAudio(): Promise<Result<AudioFile | null>>;

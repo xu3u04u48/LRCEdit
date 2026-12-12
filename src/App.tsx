@@ -71,8 +71,8 @@ export default function App() {
   const fileName = doc.file?.name || (audio.file ? audio.file.name.replace(/\.[^.]+$/, '') + '.lrc' : '未命名.lrc');
   const dirty = doc.dirty || audioUrl !== savedAudioUrl || audioSaveFailed;
   const snapshot = useMemo<DraftSnapshot | null>(() => dirty ? {
-    id: doc.file?.id || null, text: doc.text, format: doc.format, audioUrl, translations: geminiRecords(doc.lines)
-  } : null, [dirty, doc.file, doc.text, doc.format, audioUrl, doc.lines]);
+    id: doc.file?.id || null, text: doc.text, format: doc.format, audioUrl, translations: geminiRecords(doc.lines), timingReviews: doc.timingReviews
+  } : null, [dirty, doc.file, doc.text, doc.format, audioUrl, doc.lines, doc.timingReviews]);
   const rows = useMemo(() => doc.lines.map(line => ({ ...line, parsed: parseLine(line.raw) })), [doc.lines]);
   const translationCount = useMemo(() => rows.reduce((count, row) => count + Number(Boolean(activeTranslation(row, row.parsed))), 0), [rows]);
   const selectedRow = rows.find(row => row.id === selected) || rows.find(row => row.parsed.kind !== 'meta') || rows[0];
@@ -140,8 +140,8 @@ export default function App() {
       if (!active) return;
       if (!result.ok) { setError('無法讀取本機草稿：' + result.error); return; }
       if (!result.value) return;
-      const { text, file, translations, format, audio: linkedAudio, warning } = result.value;
-      doc.reset(text, file, false, translations, format);
+      const { text, file, translations, timingReviews, format, audio: linkedAudio, warning } = result.value;
+      doc.reset(text, file, false, { translations, timingReviews, draftFormat: format });
       if (linkedAudio) audio.load(linkedAudio);
       setNotice('已復原本機草稿，尚未儲存至歌詞檔');
       if (warning) setError(warning);
@@ -232,7 +232,8 @@ export default function App() {
   const save = async (saveAs = false): Promise<boolean> => {
     const text = doc.text;
     const format = doc.format;
-    const result = await window.desktop.saveLyrics({ id: doc.file?.id || null, text, saveAs, format, audioUrl, translations: geminiRecords(doc.lines) });
+    const result = await window.desktop.saveLyrics({ id: doc.file?.id || null, text, saveAs, format, audioUrl,
+      translations: geminiRecords(doc.lines), timingReviews: doc.timingReviews });
     if (!result.ok) throw new Error(result.error);
     if (!result.value) return false;
     doc.markSaved(result.value, text);
@@ -270,8 +271,8 @@ export default function App() {
     const result = await window.desktop.openLyrics();
     if (!result.ok) throw new Error(result.error);
     if (!result.value) return;
-    const { text, audio: linkedAudio, translations, warning, ...file } = result.value;
-    doc.reset(text, file, true, translations);
+    const { text, audio: linkedAudio, translations, timingReviews, warning, ...file } = result.value;
+    doc.reset(text, file, true, { translations, timingReviews });
     if (linkedAudio) audio.load(linkedAudio);
     else audio.clear();
     setSavedAudioUrl(linkedAudio?.url || null);
@@ -502,7 +503,9 @@ export default function App() {
         setDialogError('請輸入完整時間軸，例如 [00:12.34] 或 [00:12.34][01:24.56]；留白可移除此行時間軸。');
         return;
       }
-      applyLines(doc.lines.map(line => line.id === selectedId ? { ...line, raw: draft + parseLine(line.raw).text } : line), '已更新時間軸');
+      applyLines(doc.lines.map(line => line.id === selectedId
+        ? { ...line, raw: draft + parseLine(line.raw).text, timingReview: undefined }
+        : line), '已更新時間軸');
       setDialog(null);
     } else if (dialog === 'paste') {
       void run(async () => {

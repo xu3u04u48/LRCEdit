@@ -139,9 +139,11 @@ export function LyricsTable({ rows, selected, active, loopRows, loop, playingId,
               <span className="line-number">{showPlaying ? <AudioLines size={14} /> : String(index + 1).padStart(2, '0')}</span>
               {meta ? <span className="meta-label"><Tag size={12} />標籤</span> : (
                 <Button className={`stamp-button ${!parsed.stamps.length ? 'empty-stamp' : ''}`} disabled={busy}
-                  aria-label={parsed.prefix ? `編輯時間 ${parsed.prefix}` : '新增時間'}
-                  title={parsed.prefix ? `${parsed.prefix} · 編輯時間軸；多個時間軸會保留在同一行` : '新增時間 · 點此編輯時間軸'} onClick={() => editTime(row.id)}>
-                  <span>{parsed.prefix || '--:--.--'}</span><Pencil size={12} />
+                  aria-label={parsed.prefix ? `編輯時間 ${parsed.prefix}${row.timingReview?.length ? ' · 含待校對時間' : ''}` : '新增時間'}
+                  title={parsed.prefix ? `${parsed.prefix} · 編輯時間軸；${row.timingReview?.length ? '紅色時間戳由 AI 補修，待校對' : '多個時間軸會保留在同一行'}` : '新增時間 · 點此編輯時間軸'}
+                  onClick={() => editTime(row.id)}>
+                  <span>{parsed.stamps.length ? parsed.stamps.map((stamp, position) =>
+                    <span key={position} className={row.timingReview?.includes(position) ? 'stamp-needs-review' : undefined}>{stamp.raw}</span>) : '--:--.--'}</span><Pencil size={12} />
                 </Button>
               )}
               {editing?.id === row.id && !meta && row.translation?.source === parsed.text ? (

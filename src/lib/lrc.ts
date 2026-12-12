@@ -2,6 +2,7 @@ export interface Line {
   id: string;
   raw: string;
   ending: string;
+  timingReview?: number[];
   translation?: { source: string; text: string; target: string };
 }
 
@@ -102,7 +103,7 @@ export function addLine(lines: Line[], index: number): Line[] {
 }
 
 export function removeLine(lines: Line[], id: string): Line[] {
-  if (lines.length === 1) return [{ ...lines[0], raw: '', ending: '' }];
+  if (lines.length === 1) return [{ ...lines[0], raw: '', ending: '', timingReview: undefined }];
   const index = lines.findIndex(line => line.id === id);
   if (index < 0) return lines;
   const next = lines.filter(line => line.id !== id).map(line => ({ ...line }));
@@ -116,7 +117,7 @@ export function isBlankLine(line: Line): boolean {
 
 export function removeBlankLines(lines: Line[]): Line[] {
   const next = lines.filter(line => !isBlankLine(line));
-  if (!next.length) return [{ ...lines[0], raw: '', ending: '' }];
+  if (!next.length) return [{ ...lines[0], raw: '', ending: '', timingReview: undefined }];
   const last = next.length - 1;
   if (next[last].ending) next[last] = { ...next[last], ending: '' };
   return next;
@@ -125,7 +126,7 @@ export function removeBlankLines(lines: Line[]): Line[] {
 export function clearStamps(lines: Line[]): Line[] {
   return lines.map(line => {
     const parsed = parseLine(line.raw);
-    return parsed.stamps.length ? { ...line, raw: parsed.text } : line;
+    return parsed.stamps.length ? { ...line, raw: parsed.text, timingReview: undefined } : line;
   });
 }
 
@@ -171,8 +172,11 @@ export function compactLyrics(lines: Line[]): Line[] {
       next.push(line);
     } else {
       const original = next[index];
-      const prefix = parseLine(original.raw).prefix;
-      next[index] = { ...original, raw: prefix + parsed.prefix + parsed.text };
+      const { prefix, stamps } = parseLine(original.raw);
+      const timingReview = line.timingReview?.length
+        ? [...(original.timingReview || []), ...line.timingReview.map(stamp => stamp + stamps.length)]
+        : original.timingReview;
+      next[index] = { ...original, raw: prefix + parsed.prefix + parsed.text, timingReview };
     }
   }
   if (next.length !== lines.length && next.length) {

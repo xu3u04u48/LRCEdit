@@ -6,7 +6,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { readLyrics, encode, atomicWrite } = require('./files.cjs');
 const { createDraftStore, validSnapshot } = require('./draft.cjs');
 const { serveAudio } = require('./audio.cjs');
-const { readSession, writeSession, validTranslations } = require('./session.cjs');
+const { readSession, writeSession, validTranslations, validTimingReviews } = require('./session.cjs');
 const { readAudioInfo } = require('./audio-info.cjs');
 const { createRecognition } = require('./recognition.cjs');
 const { createTranslation } = require('./translation.cjs');
@@ -101,7 +101,7 @@ function describeDocument() {
 handle('draft:recover', async () => {
   const candidate = await drafts.latest();
   if (!candidate) return null;
-  const { text, format, translations, source, audioPath } = candidate.value;
+  const { text, format, translations, timingReviews, source, audioPath } = candidate.value;
   const response = await showChoice({
     type: 'question', title: '復原本機草稿', message: '發現未儲存的歌詞草稿。',
     detail: `${source ? path.basename(source.path) : '未命名.lrc'} · ${candidate.modifiedAt.toLocaleString('zh-TW')}\n復原會載入編輯器，按「儲存」才會寫入歌詞檔。`,
@@ -120,7 +120,7 @@ handle('draft:recover', async () => {
     try { linkedAudio = await loadAudio(audioPath); }
     catch { warning = '歌詞草稿已復原。無法載入原本的音訊，請重新選擇音訊檔。'; }
   }
-  return { text, format, translations, file: document ? describeDocument() : null, audio: linkedAudio, warning };
+  return { text, format, translations, timingReviews, file: document ? describeDocument() : null, audio: linkedAudio, warning };
 });
 
 handle('draft:write', request => {
@@ -129,10 +129,10 @@ handle('draft:write', request => {
       (request.audioUrl !== null && (!audio || request.audioUrl !== `lrc-audio://track/${audio.id}`))) {
     throw new Error('草稿資料或文件已變更，無法更新本機草稿。');
   }
-  const { text, format, translations } = request;
+  const { text, format, translations, timingReviews } = request;
   const source = request.id === null ? null : { path: document.path, digest: document.digest, format: document.format };
   const audioPath = request.audioUrl === null ? null : audio.path;
-  return drafts.write({ text, format: { encoding: format.encoding, bom: format.bom }, translations, source, audioPath });
+  return drafts.write({ text, format: { encoding: format.encoding, bom: format.bom }, translations, timingReviews, source, audioPath });
 }, false);
 
 handle('recognition:status', () => recognition.status());
@@ -172,11 +172,16 @@ handle('lyrics:open', async () => {
   let linkedAudio = null;
   let warning;
   let translations = [];
+  let timingReviews = [];
   try {
     const session = await readSession(filePath);
     if (session?.translations) {
       if (validTranslations(session.translations)) translations = session.translations;
       else warning = '譯文編輯設定格式不正確，已保留匯出檔文字；請確認譯文內容。';
+    }
+    if (session?.timingReviews !== undefined) {
+      if (validTimingReviews(session.timingReviews)) timingReviews = session.timingReviews;
+      else warning ??= '時間軸校對設定無法讀取，歌詞檔中的時間戳已載入。';
     }
     if (session?.audioPath) linkedAudio = await loadAudio(session.audioPath);
   } catch {
@@ -184,7 +189,7 @@ handle('lyrics:open', async () => {
   }
   if (!linkedAudio) audio = null;
   document = { id: randomUUID(), path: filePath, digest: digestLyrics(loaded.bytes), format: loaded.format };
-  return { ...describeDocument(), text: loaded.text, audio: linkedAudio, translations, warning };
+  return { ...describeDocument(), text: loaded.text, audio: linkedAudio, translations, timingReviews, warning };
 });
 
 handle('lyrics:save', async request => {
@@ -195,7 +200,18 @@ handle('lyrics:save', async request => {
   }
   if (Buffer.byteLength(request.text, 'utf8') > 10 * 1024 * 1024) throw new Error('歌詞超過第一版 10 MB 的限制。');
   if (request.translations !== undefined && !validTranslations(request.translations)) throw new Error('譯文儲存資料格式不正確。');
+  const timingReviews = request.timingReviews ?? [];
+  if (!validTimingReviews(timingReviews)) throw new Error('時間軸校對資料格式不正確。');
   if (request.id !== null && request.id !== document?.id) throw new Error('檔案狀態已改變，請另存為新檔。');
+  if (timingReviews.length) {
+    const response = await showChoice({
+      type: 'warning', title: '時間軸尚未校對',
+      message: `仍有 ${timingReviews.length} 行紅色時間軸待校對`,
+      detail: '你可以取消儲存並回到歌詞區校對，或保留紅色標記繼續儲存',
+      buttons: ['取消', '繼續儲存'], defaultId: 0, cancelId: 0
+    });
+    if (response !== 1) return null;
+  }
   const current = request.id === document?.id ? document : null;
   let target = current?.path;
   if (request.saveAs || !target) {
@@ -229,10 +245,10 @@ handle('lyrics:save', async request => {
   const bytes = encode(request.text, format);
   await atomicWrite(target, bytes);
   document = { id: current?.id || randomUUID(), path: target, digest: digestLyrics(bytes), format };
-  try { await writeSession(target, request.audioUrl === null ? null : audio.path, request.translations || []); }
+  try { await writeSession(target, request.audioUrl === null ? null : audio.path, request.translations || [], timingReviews); }
   catch {
     dirty = true;
-    return { ...describeDocument(), audioSaved: false, warning: '歌詞已儲存，但音訊位置或譯文設定儲存失敗。請確認軟體的 data 資料夾可寫入，再按儲存重試。' };
+    return { ...describeDocument(), audioSaved: false, warning: '歌詞已儲存，但音訊位置或本機編輯設定儲存失敗。請確認軟體的 data 資料夾可寫入，再按儲存重試。' };
   }
   let warning;
   try { await drafts.write(null); }

@@ -41,13 +41,24 @@ function validTranslations(records) {
     new Set(records.map(record => record.index)).size === records.length;
 }
 
-async function writeSession(filePath, audioPath, translations = []) {
+function validTimingReviews(records) {
+  return Array.isArray(records) && records.length <= 100000 && records.every(record => record &&
+    Number.isSafeInteger(record.index) && record.index >= 0 && typeof record.raw === 'string' && !/[\r\n\0]/.test(record.raw) &&
+    Array.isArray(record.stamps) && record.stamps.length > 0 && record.stamps.length <= 100000 &&
+    record.stamps.every(stamp => Number.isSafeInteger(stamp) && stamp >= 0) &&
+    new Set(record.stamps).size === record.stamps.length) &&
+    new Set(records.map(record => record.index)).size === records.length;
+}
+
+async function writeSession(filePath, audioPath, translations = [], timingReviews = []) {
   if (!validTranslations(translations)) throw new Error('譯文設定格式不正確。');
+  if (!validTimingReviews(timingReviews)) throw new Error('時間軸校對設定格式不正確。');
   const target = sessionPath(filePath);
   await fs.mkdir(path.dirname(target), { recursive: true });
-  const text = JSON.stringify({ version: 1, lyricsPath: path.resolve(filePath), audioPath, ...(translations.length ? { translations } : {}) }, null, 2) + '\n';
+  const text = JSON.stringify({ version: 1, lyricsPath: path.resolve(filePath), audioPath,
+    ...(translations.length ? { translations } : {}), ...(timingReviews.length ? { timingReviews } : {}) }, null, 2) + '\n';
   if (Buffer.byteLength(text, 'utf8') > 8 * 1024 * 1024) throw new Error('編輯設定檔過大。');
   await atomicWrite(target, Buffer.from(text, 'utf8'));
 }
 
-module.exports = { readSession, writeSession, validTranslations };
+module.exports = { readSession, writeSession, validTranslations, validTimingReviews };

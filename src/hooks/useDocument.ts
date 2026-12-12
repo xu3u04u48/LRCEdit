@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { FileInfo, Format } from '../desktop';
+import type { FileInfo, Format, SavedTimingReview } from '../desktop';
 import { parseLines, serialize } from '../lib/lrc';
 import type { Line } from '../lib/lrc';
 import { exportGemini, geminiRecords, restoreGemini } from '../lib/gemini';
+import { restoreTimingReviews, timingReviewRecords } from '../lib/recognition';
 
 interface History {
   past: Line[][];
@@ -11,6 +12,8 @@ interface History {
   group: string | null;
 }
 
+interface RestoreOptions { translations?: unknown; timingReviews?: SavedTimingReview[]; draftFormat?: Format }
+
 const defaultFormat: Format = { encoding: 'utf-8', bom: false };
 
 export function useDocument() {
@@ -18,6 +21,7 @@ export function useDocument() {
   const [file, setFile] = useState<FileInfo | null>(null);
   const [saved, setSaved] = useState('');
   const [savedTranslations, setSavedTranslations] = useState('[]');
+  const [savedTimingReviews, setSavedTimingReviews] = useState('[]');
   const [format, setFormat] = useState<Format>(defaultFormat);
   const [savedFormat, setSavedFormat] = useState<Format>(defaultFormat);
   const [recovered, setRecovered] = useState(false);
@@ -25,14 +29,18 @@ export function useDocument() {
   const getRevision = useCallback(() => revision.current, []);
   const text = useMemo(() => exportGemini(history.present), [history.present]);
   const translations = useMemo(() => JSON.stringify(geminiRecords(history.present)), [history.present]);
-  const dirty = recovered || text !== saved || translations !== savedTranslations || format.encoding !== savedFormat.encoding || format.bom !== savedFormat.bom;
+  const timingReviews = useMemo(() => timingReviewRecords(history.present), [history.present]);
+  const timingReviewKey = useMemo(() => JSON.stringify(timingReviews), [timingReviews]);
+  const dirty = recovered || text !== saved || translations !== savedTranslations || timingReviewKey !== savedTimingReviews ||
+    format.encoding !== savedFormat.encoding || format.bom !== savedFormat.bom;
 
   const update = useCallback((change: (lines: Line[]) => Line[], key?: string) => {
     revision.current++;
     setHistory(previous => {
       const next = change(previous.present);
       if (serialize(next) === serialize(previous.present) &&
-          JSON.stringify(next.map(line => line.translation)) === JSON.stringify(previous.present.map(line => line.translation))) return previous;
+          JSON.stringify(next.map(line => line.translation)) === JSON.stringify(previous.present.map(line => line.translation)) &&
+          JSON.stringify(next.map(line => line.timingReview)) === JSON.stringify(previous.present.map(line => line.timingReview))) return previous;
       const merge = key !== undefined && previous.group === key;
       return {
         past: merge ? previous.past : [...previous.past.slice(-99), previous.present],
@@ -43,13 +51,16 @@ export function useDocument() {
     });
   }, []);
 
-  const reset = useCallback((content: string, info: FileInfo | null = null, isSaved = true, records?: unknown, draftFormat?: Format) => {
+  const reset = useCallback((content: string, info: FileInfo | null = null, isSaved = true, options: RestoreOptions = {}) => {
     revision.current++;
-    const present = restoreGemini(parseLines(content), records, Boolean(info && isSaved));
+    const { translations, timingReviews, draftFormat } = options;
+    const loaded = parseLines(content);
+    const present = restoreTimingReviews(restoreGemini(loaded, translations, Boolean(info && isSaved)), loaded, timingReviews);
     setHistory({ past: [], present, future: [], group: null });
     setFile(info);
     setSaved(isSaved ? content : '');
     setSavedTranslations(isSaved ? JSON.stringify(geminiRecords(present)) : '[]');
+    setSavedTimingReviews(isSaved ? JSON.stringify(timingReviewRecords(present)) : '[]');
     setFormat(draftFormat || info?.format || defaultFormat);
     setSavedFormat(info?.format || defaultFormat);
     setRecovered(Boolean(draftFormat));
@@ -60,10 +71,11 @@ export function useDocument() {
     setFile(info);
     setSaved(content);
     setSavedTranslations(translations);
+    setSavedTimingReviews(timingReviewKey);
     setFormat(info.format);
     setSavedFormat(info.format);
     setRecovered(false);
-  }, [translations]);
+  }, [translations, timingReviewKey]);
 
   const undo = useCallback(() => {
     revision.current++;
@@ -92,7 +104,7 @@ export function useDocument() {
   }, []);
 
   return {
-    lines: history.present, text, file, format, setFormat, dirty, update, reset, markSaved, undo, redo, getRevision,
+    lines: history.present, text, file, format, setFormat, dirty, timingReviews, update, reset, markSaved, undo, redo, getRevision,
     undoLines: history.past.at(-1),
     canUndo: history.past.length > 0, canRedo: history.future.length > 0, breakGroup
   };

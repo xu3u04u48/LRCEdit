@@ -220,7 +220,8 @@ input[type="range"] { cursor: pointer; accent-color: var(--accent); }
 .lyric-row.is-playing .lyric-text { color: var(--playing-text); font-weight: 600; }
 .line-number { display: flex; align-items: center; justify-content: center; color: var(--text-subtle); font: 13px var(--font-mono); font-variant-numeric: tabular-nums; }
 .stamp-button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; max-width: calc(100% - 8px); min-height: 34px; padding: 4px 12px; border-radius: var(--radius); color: var(--text-muted); font: var(--font-stamp)/24px var(--font-mono); font-variant-numeric: tabular-nums; text-align: left; }
-.stamp-button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stamp-button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stamp-button .stamp-needs-review { color: var(--error); }
 .stamp-button svg { opacity: 0; }
 .stamp-button:hover:not(:disabled), .stamp-button:focus-visible { color: var(--accent-dark); background: var(--surface-alt); }
 .stamp-button:hover svg, .stamp-button:focus-visible svg { opacity: .75; }

@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { atomicWrite } = require('./files.cjs');
-const { validTranslations } = require('./session.cjs');
+const { validTranslations, validTimingReviews } = require('./session.cjs');
 
 const limit = 128 * 1024 * 1024;
 const draftName = /^(\d+)-[a-f0-9-]{36}\.json$/;
@@ -13,7 +13,8 @@ function validFormat(format) {
 }
 
 function validSnapshot(value) {
-  return value && typeof value.text === 'string' && validFormat(value.format) && validTranslations(value.translations);
+  return value && typeof value.text === 'string' && validFormat(value.format) && validTranslations(value.translations) &&
+    (value.timingReviews === undefined || validTimingReviews(value.timingReviews));
 }
 
 function validPath(value) {

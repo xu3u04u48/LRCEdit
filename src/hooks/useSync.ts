@@ -31,7 +31,8 @@ export function useSync({ doc, audio, selected, offset, advance, select, report,
   };
 
   const record = (next: Line[]) => {
-    if (serialize(next) === doc.text) return;
+    if (serialize(next) === serialize(doc.lines) &&
+        next.every((item, index) => item.timingReview === doc.lines[index]?.timingReview)) return;
     doc.update(() => next);
     marks.current = [...marks.current.slice(-99), { after: next, id: selected }];
   };
@@ -40,7 +41,11 @@ export function useSync({ doc, audio, selected, offset, advance, select, report,
     if (!audio.ready || parseLine(line.raw).kind === 'meta') return;
     const time = currentTime();
     if (time === null) return;
-    const next = doc.lines.map(item => item.id === selected ? { ...item, raw: stampLine(item.raw, time) } : item);
+    const next = doc.lines.map(item => {
+      if (item.id !== selected) return item;
+      const pending = item.timingReview?.includes(0) ? item.timingReview.filter(index => index > 0) : item.timingReview;
+      return { ...item, raw: stampLine(item.raw, time), timingReview: pending?.length ? pending : undefined };
+    });
     record(next);
     retiming.current = null;
     if (advance) {
@@ -79,7 +84,7 @@ export function useSync({ doc, audio, selected, offset, advance, select, report,
     const parsed = targetLine ? parseLine(targetLine.raw) : null;
     const clearTime = audio.ready && parsed && parsed.kind !== 'meta' && parsed.stamps.length > 0;
     if (clearTime) {
-      lines = lines.map(item => item.id === id ? { ...item, raw: parsed.text } : item);
+      lines = lines.map(item => item.id === id ? { ...item, raw: parsed.text, timingReview: undefined } : item);
       doc.update(() => lines);
     } else if (undoMark) doc.undo();
     retiming.current = audio.ready ? id : null;
