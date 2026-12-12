@@ -1,11 +1,15 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import type { TranslationMode } from '../desktop';
 import type { Line } from '../lib/lrc';
+import { parseLine } from '../lib/lrc';
+import { activeTranslation, splitSavedTranslation } from '../lib/gemini';
 import type { TranslationProvider } from './TranslationFrame';
 import { TranslationHost } from './TranslationFrame';
 import { TranslationDialog } from './TranslationDialog';
 import { GeminiDialog } from './GeminiDialog';
 import { Modal } from './Modal';
+import { Button, SelectField } from './UiControls';
 
 interface Props {
   lines: Line[];
@@ -20,6 +24,9 @@ const names = { qwen: '本地翻譯', gemini: '線上翻譯' };
 
 export function TranslationWorkspace({ lines, getRevision, commit, apply, close }: Props) {
   const [tab, setTab] = useState<Tab>('qwen');
+  const [target, setTarget] = useState('zh-TW');
+  const [mode, setMode] = useState<TranslationMode>('bilingual');
+  const [useInlineTranslations, setUseInlineTranslations] = useState(false);
   const [visited, setVisited] = useState(() => new Set<Tab>(['qwen']));
   const [busy, setBusy] = useState<Partial<Record<TranslationProvider, boolean>>>({ qwen: true, gemini: false });
   const handlers = useRef<Partial<Record<TranslationProvider, () => void>>>({});
@@ -31,6 +38,23 @@ export function TranslationWorkspace({ lines, getRevision, commit, apply, close 
     setBusy(previous => previous[provider] === value ? previous : { ...previous, [provider]: value });
   }, []);
   const host = useMemo(() => ({ register, reportBusy }), [register, reportBusy]);
+  const [separated, inlineCount] = useMemo(() => {
+    let count = 0;
+    const converted = lines.map(line => {
+      const candidate = splitSavedTranslation(line);
+      if (!candidate) return line;
+      count++;
+      return candidate;
+    });
+    return [converted, count] as const;
+  }, [lines]);
+  const sourceLines = useInlineTranslations ? separated : lines;
+  const source = useMemo(() => sourceLines.flatMap(line => {
+    const parsed = parseLine(line.raw);
+    return parsed.kind !== 'meta' && parsed.text.trim()
+      ? [{ id: line.id, text: parsed.text, time: parsed.stamps.map(stamp => stamp.raw).join(' ') }] : [];
+  }), [sourceLines]);
+  const hasOldTranslation = useMemo(() => sourceLines.some(line => activeTranslation(line)?.source.trim()), [sourceLines]);
   const locked = Object.values(busy).some(Boolean);
   const choose = (next: Tab) => {
     if (locked || next === tab) return;
@@ -53,17 +77,33 @@ export function TranslationWorkspace({ lines, getRevision, commit, apply, close 
       onClose={() => (handlers.current[tab] ?? close)()}>
       <div className="translation-navigation">
         <div className="translation-tabs" role="tablist" aria-label="翻譯方式">
-          {providers.map(provider => <button key={provider} id={`translation-tab-${provider}`} role="tab"
+          {providers.map(provider => <Button key={provider} id={`translation-tab-${provider}`} role="tab"
             aria-selected={tab === provider} aria-controls={`translation-panel-${provider}`} tabIndex={tab === provider ? 0 : -1}
             disabled={locked} title={locked ? '請先完成目前載入或翻譯作業，或取消作業後切換' : undefined}
-            onClick={() => choose(provider)} onKeyDown={keyDown}>{names[provider]}</button>)}
+            onClick={() => choose(provider)} onKeyDown={keyDown}>{names[provider]}</Button>)}
         </div>
       </div>
+      <div className="translation-common-settings" role="group" aria-label="共用翻譯設定">
+        <SelectField label="翻譯成" value={target} disabled={locked} onChange={event => setTarget(event.target.value)}>
+          <option value="zh-TW">台灣繁體中文</option><option value="zh-CN">簡體中文</option><option value="ja">日文</option>
+          <option value="en">英文</option><option value="ko">韓文</option>
+        </SelectField>
+        <SelectField label="套用方式" value={mode} disabled={locked} onChange={event => setMode(event.target.value as TranslationMode)}>
+          <option value="bilingual">原文 (譯文)</option><option value="replace">以譯文取代原文</option>
+        </SelectField>
+        {inlineCount > 0 && <label className="advance-label translation-inline-option">
+          <input type="checkbox" checked={useInlineTranslations} disabled={locked}
+            onChange={event => setUseInlineTranslations(event.target.checked)} />
+          將 {inlineCount} 行的行尾括號內容視為舊譯文
+        </label>}
+      </div>
       <div className="translation-tab-panel" id="translation-panel-qwen" role="tabpanel" aria-labelledby="translation-tab-qwen" hidden={tab !== 'qwen'}>
-        <TranslationDialog lines={lines} apply={apply} close={close} />
+        <TranslationDialog lines={sourceLines} source={source} target={target} mode={mode}
+          hasOldTranslation={hasOldTranslation} apply={apply} close={close} />
       </div>
       <div className="translation-tab-panel" id="translation-panel-gemini" role="tabpanel" aria-labelledby="translation-tab-gemini" hidden={tab !== 'gemini'}>
-        {visited.has('gemini') && <GeminiDialog lines={lines} getRevision={getRevision} commit={commit} close={close} />}
+        {visited.has('gemini') && <GeminiDialog lines={sourceLines} source={source} target={target} mode={mode}
+          hasOldTranslation={hasOldTranslation} getRevision={getRevision} commit={commit} close={close} />}
       </div>
     </Modal>
   </TranslationHost.Provider>;

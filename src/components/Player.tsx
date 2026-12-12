@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { useAudio } from '../hooks/useAudio';
 import type { CSSProperties } from 'react';
 import { displayTime } from '../lib/lrc';
+import { Button } from './UiControls';
 
 interface Props {
   audio: ReturnType<typeof useAudio>;
@@ -47,12 +48,12 @@ export function Player({ audio, busy, dragging, focusEditor }: Props) {
         <div className="speed-control"><label htmlFor="playback-rate">播放速度</label><select id="playback-rate" value={audio.rate} disabled={busy} onChange={event => { audio.setRate(Number(event.target.value)); focusEditor(); }}>
           {[0.5, 0.75, 1, 1.25, 1.5].map(rate => <option key={rate} value={rate}>{rate.toFixed(2).replace(/0$/, '')}×</option>)}</select></div>
         <div className="play-controls">
-          <button className="player-icon" title="倒退 5 秒" disabled={!audio.ready || busy} onClick={() => audio.seek(audio.time - 5)}><RotateCcw size={19} /><small>5</small></button>
-          <button className="play-button" title={audio.playing ? '暫停（Space）' : '播放（Space）'} disabled={!audio.ready || busy} onClick={() => void audio.toggle()}>
+          <Button className="player-icon" title="倒退 5 秒" disabled={!audio.ready || busy} onClick={() => audio.seek(audio.time - 5)}><RotateCcw size={19} /><small>5</small></Button>
+          <Button className="play-button" title={audio.playing ? '暫停（Space）' : '播放（Space）'} disabled={!audio.ready || busy} onClick={() => void audio.toggle()}>
             {audio.playing ? <Pause size={21} fill="currentColor" /> : <Play size={21} fill="currentColor" />}
-          </button>
-          <button className="player-icon" title="前進 5 秒" disabled={!audio.ready || busy} onClick={() => audio.seek(audio.time + 5)}><RotateCw size={19} /><small>5</small></button>
-          <button className="player-icon stop-button" title="停止並回到開頭" disabled={!audio.ready || busy} onClick={audio.stop}><Square size={16} fill="currentColor" /></button>
+          </Button>
+          <Button className="player-icon" title="前進 5 秒" disabled={!audio.ready || busy} onClick={() => audio.seek(audio.time + 5)}><RotateCw size={19} /><small>5</small></Button>
+          <Button className="player-icon stop-button" title="停止並回到開頭" disabled={!audio.ready || busy} onClick={audio.stop}><Square size={16} fill="currentColor" /></Button>
         </div>
         <div className="volume-control"><Volume2 size={16} /><input aria-label="音量" type="range" min="0" max="1" step="0.01" value={audio.volume} disabled={busy} onChange={event => audio.setVolume(Number(event.target.value))} /></div>
       </div>

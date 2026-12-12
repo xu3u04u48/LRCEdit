@@ -1,24 +1,28 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Languages, LoaderCircle } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { GeminiStatus, TranslationMode } from '../desktop';
 import models from '../../electron/gemini-models.json';
 import type { Line } from '../lib/lrc';
-import { parseLine, removeBlankLines } from '../lib/lrc';
+import { removeBlankLines } from '../lib/lrc';
 import type { GeminiPreview } from '../lib/gemini';
 import { applyGeminiPreview, captureGemini, exportGemini } from '../lib/gemini';
 import { readGeminiKey, writeGeminiKey } from '../lib/gemini-key';
 import { defaultGeminiPrompt, readGeminiPrompt, writeGeminiPrompt } from '../lib/gemini-prompt';
-import { TranslationFrame } from './TranslationFrame';
+import { TranslationFrame, TranslationProgressCard } from './TranslationFrame';
+import type { TranslationSource } from './TranslationFrame';
+import { Button, SelectField } from './UiControls';
 
 interface Props {
   lines: Line[];
+  source: TranslationSource[];
+  target: string;
+  mode: TranslationMode;
+  hasOldTranslation: boolean;
   getRevision(): number;
   commit(lines: Line[], revision: number): boolean;
   close(): void;
 }
-const duration = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
-export function GeminiDialog({ lines, getRevision, commit, close }: Props) {
+export function GeminiDialog({ lines, source, target, mode, hasOldTranslation, getRevision, commit, close }: Props) {
   const [status, setStatus] = useState<GeminiStatus | null>(null);
   const [model, setModel] = useState(models[0].id);
   const [savedKey, setSavedKey] = useState(() => {
@@ -30,9 +34,8 @@ export function GeminiDialog({ lines, getRevision, commit, close }: Props) {
     try { return readGeminiPrompt(window.localStorage); } catch { return defaultGeminiPrompt; }
   });
   const [promptNotice, setPromptNotice] = useState('');
-  const [preview, setPreview] = useState<GeminiPreview | null>(null);
-  const [target, setTarget] = useState('zh-TW');
-  const [mode, setMode] = useState<TranslationMode>('bilingual');
+  const [savedPreview, setPreview] = useState<{ source: Line[]; value: GeminiPreview } | null>(null);
+  const preview = savedPreview?.source === lines && savedPreview.value.target === target ? savedPreview.value : null;
   const [confirmed, setConfirmed] = useState(false);
   const [working, setWorking] = useState(false);
   const [canceling, setCanceling] = useState(false);
@@ -45,9 +48,6 @@ export function GeminiDialog({ lines, getRevision, commit, close }: Props) {
   const active = useRef<{ id: string; controller: AbortController } | null>(null);
   const startedAt = useRef(0);
   const closeRequested = useRef(false);
-  const source = useMemo(() => captureGemini(lines).map(row => ({
-    id: row.lineId, time: parseLine(row.raw).stamps.map(stamp => stamp.raw).join(' '), text: row.text
-  })), [lines]);
   const keyChanged = keyDraft.trim() !== savedKey;
   const keyReady = Boolean(savedKey || status?.keyConfigured) && !keyChanged;
 
@@ -131,12 +131,14 @@ export function GeminiDialog({ lines, getRevision, commit, close }: Props) {
       close();
     } catch (cause) { setError(cause instanceof Error ? cause.message : '預覽套用失敗，原內容保留。'); }
   };
-  const clearResult = () => {
+  const clearResult = useCallback(() => {
     setPreview(null); setAttempted(false); setMessage(''); setError(''); setElapsed(0);
-  };
+  }, []);
+  useEffect(() => { clearResult(); }, [target, clearResult]);
   const perform = async () => {
     if (active.current || !confirmed || !status?.singleRequestSupported || !keyReady) return;
-    const captured = captureGemini(latest.current);
+    const sourceLines = latest.current;
+    const captured = captureGemini(sourceLines);
     if (!captured.length) return;
     const revision = getRevision();
     const job = { id: crypto.randomUUID(), controller: new AbortController() };
@@ -156,7 +158,7 @@ export function GeminiDialog({ lines, getRevision, commit, close }: Props) {
       job.controller.signal.throwIfAborted();
       const pending: GeminiPreview = { rows: captured, results: translated.value, target, revision };
       applyGeminiPreview(latest.current, pending, getRevision());
-      setPreview(pending);
+      setPreview({ source: sourceLines, value: pending });
       setMessage('整首歌詞已對齊原時間軸，請校對後再套用。');
     } catch (cause) {
       if (mounted.current) {
@@ -182,86 +184,49 @@ export function GeminiDialog({ lines, getRevision, commit, close }: Props) {
     catch { previewStale = true; }
   }
 
-  return <TranslationFrame provider="gemini" busy={working || (!status && !error)} title="AI翻譯 · Gemini" description="翻譯整首歌詞並對齊原時間軸，校對後再套用。" onClose={() => cancel(true)}>
-    <div className="recognition-audio"><Languages size={18} /><span>{source.length} 行歌詞</span><span className="recognition-local">{models.find(item => item.id === model)?.label} · 線上翻譯</span></div>
-    <div className="translation-layout">
-    <aside className="translation-settings" aria-label="Gemini 翻譯設定">
-    <h3 className="translation-section-heading">翻譯設定</h3>
-    <label className="field-label">Gemini 模型<select value={model} disabled={working || !status?.modelSelectionSupported} onChange={event => {
+  const settings = <>
+    <SelectField label="Gemini 模型" value={model} disabled={working || !status?.modelSelectionSupported} onChange={event => {
       if (active.current) return;
       const next = event.target.value;
       clearResult();
       setModel(next); setStatus(previous => previous ? { ...previous, model: next } : previous);
-    }}>{models.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+    }}>{models.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</SelectField>
     {model === 'gemini-4-hydrogen' && <p className="dialog-note">翻譯請求使用 Priority，Google 可能降為 Standard。失敗不自動重送，程式不會啟用計費。</p>}
-    <fieldset className="gemini-options" disabled={working}>
-      <label className="field-label">翻譯成<select value={target} onChange={event => { setTarget(event.target.value); clearResult(); }}>
-        <option value="zh-TW">台灣繁體中文</option><option value="zh-CN">簡體中文</option><option value="ja">日文</option><option value="en">英文</option><option value="ko">韓文</option>
-      </select></label>
-      <label className="field-label">套用方式<select value={mode} onChange={event => setMode(event.target.value as TranslationMode)}>
-        <option value="bilingual">原文 (譯文)</option><option value="replace">以譯文取代原文</option>
-      </select></label>
-      <label className="gemini-consent"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
-        <span>我確認使用未連結計費的 Free Tier 專案。程式無法從 Key 判定計費狀態；整首歌詞原文會傳給 Google，免費方案內容可能用於改善其產品。</span></label>
-    </fieldset>
+    <label className="gemini-consent"><input type="checkbox" checked={confirmed} disabled={working} onChange={event => setConfirmed(event.target.checked)} />
+      <span>我確認使用未連結計費的 Free Tier 專案。程式無法從 Key 判定計費狀態；整首歌詞原文會傳給 Google，免費方案內容可能用於改善其產品。</span></label>
     <div className="translation-key-summary"><strong>{keyChanged ? 'Key 尚未儲存' : savedKey ? '使用瀏覽器本地儲存的 Key' : status ? status.keyConfigured ? '使用 GEMINI_API_KEY 環境變數' : '尚未設定 Gemini API Key' : '正在讀取設定…'}</strong>
-      <button className="text-button" disabled={working} onClick={() => void help('apikey')}>建立 API Key</button></div>
+      <Button variant="text" disabled={working} onClick={() => void help('apikey')}>建立 API Key</Button></div>
     <div className="gemini-key">
       <label className="field-label">Gemini API Key<input type="password" value={keyDraft} disabled={working} maxLength={1024}
         autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="貼上你的 API Key"
         onChange={event => { setKeyDraft(event.target.value); setKeyNotice(''); }} /></label>
-      <button className="button secondary" disabled={working || !keyDraft.trim() || !keyChanged} onClick={saveKey}>儲存 Key</button>
-      <button className="button secondary" disabled={working || (!savedKey && !keyDraft)} onClick={clearKey}>清除 Key</button>
+      <Button variant="secondary" disabled={working || !keyDraft.trim() || !keyChanged} onClick={saveKey}>儲存 Key</Button>
+      <Button variant="secondary" disabled={working || (!savedKey && !keyDraft)} onClick={clearKey}>清除 Key</Button>
     </div>
     {keyNotice && <p className="dialog-note" role="status">{keyNotice}</p>}
     <details className="translation-help"><summary>服務與 Key 說明</summary>
       <p className="dialog-note">切換模型會清除本頁舊結果，已儲存的提示詞會保留。免費額度及可用性依 Google 專案而定。</p>
       <p className="dialog-note">整首歌詞一次送出，Gemini 會直接回傳對應各行的譯文。失敗不會自動重跑。</p>
       <p className="dialog-note">輸入自己的 Free Tier Key 並儲存，下次開啟會自動讀取。localStorage 未加密，僅適合在自己的電腦使用；Key 不寫入歌詞或編輯設定檔。</p>
-      <button className="text-button" disabled={working} onClick={() => void help('projects')}>查看免費專案與額度</button>
+      <Button variant="text" disabled={working} onClick={() => void help('projects')}>查看免費專案與額度</Button>
     </details>
     <details className="gemini-prompt"><summary>翻譯提示詞 · 可編輯</summary>
       <p className="dialog-note">提示詞用於全曲翻譯，修改後從下一輪生效。程式會在產生預覽前移除譯文標點。</p>
       <label className="field-label">給 Gemini 的翻譯規則<textarea value={prompt} disabled={working} rows={10} maxLength={20000} spellCheck={false}
         onChange={event => { setPrompt(event.target.value); setPromptNotice(''); }} /></label>
-      <div className="gemini-prompt-actions"><button className="button secondary" disabled={working} onClick={() => savePrompt()}>儲存提示詞</button>
-        <button className="button secondary" disabled={working} onClick={() => savePrompt(true)}>還原預設規則</button><span>{prompt.length.toLocaleString()} / 20,000</span></div>
+      <div className="gemini-prompt-actions"><Button variant="secondary" disabled={working} onClick={() => savePrompt()}>儲存提示詞</Button>
+        <Button variant="secondary" disabled={working} onClick={() => savePrompt(true)}>還原預設規則</Button><span>{prompt.length.toLocaleString()} / 20,000</span></div>
       {promptNotice && <p className="dialog-note" role="status">{promptNotice}</p>}
     </details>
-    </aside>
-    <section className="translation-work" aria-label="線上翻譯進度與結果">
-    {attempted && <div className="recognition-progress translation-progress">
-      <div className="translation-progress-heading"><strong>{working ? canceling ? '取消中' : '全曲翻譯與對齊' : preview ? '已完成' : '已停止'}</strong>
-        <span className="translation-elapsed" role="timer" aria-live="off">已耗 {duration(elapsed)}</span></div>
-      <div className="translation-progress-details"><span role="status">{message}</span></div>
-      {working && <progress aria-label="全曲翻譯與對齊中" />}
-    </div>}
-    {error && <p className="dialog-error" role="alert">{error}</p>}
-    {preview && <div className="recognition-result translation-result"><div><strong>翻譯預覽</strong><span>{preview.results.length} 行 · 尚未套用</span></div>
-      {previewStale ? <p className="dialog-error" role="alert">文件已變更，這份預覽不能套用，請重新翻譯。</p>
-        : <textarea className="recognition-preview" aria-label="Gemini 歌詞套用前預覽" value={exportGemini(previewLines)} readOnly spellCheck={false} />}
-      <p className="dialog-note">{mode === 'replace' ? '套用後會以譯文取代原文。' : '套用後會在原文後加入括號譯文。'}去除無時間戳的空行，保留原時間軸與行序，可用 Ctrl Z 復原。</p>
-    </div>}
-    {!source.length && <p className="dialog-note">請先貼上或開啟歌詞。</p>}
-    {!preview && source.length > 0 && <div className="translation-source">
-      <div className="translation-section-title"><h3>來源歌詞</h3><span>{source.length} 行 · 全曲翻譯</span></div>
-      {!attempted && <p className="dialog-note">整首歌詞一次翻譯並對齊原時間軸，完成後可校對。</p>}
-      <ol className="translation-source-list">{source.map(row => <li key={row.id}>
-        <span>{row.time || '未標記'}</span><p>{row.text}</p>
-      </li>)}</ol>
-    </div>}
-    </section>
-    </div>
-    <div className="modal-actions translation-footer">
-      <span className="translation-footer-note">{working ? '正在處理，完成後先校對' : preview ? '校對後再套用，可使用復原還原' : '使用 Gemini 翻譯整首歌詞'}</span>
-      {working ? <button className="button secondary" disabled={canceling} onClick={() => cancel()}>{canceling ? '正在取消…' : '取消作業'}</button>
-        : <button className="button secondary" onClick={close}>關閉</button>}
-      <button className={`button ${preview ? 'secondary' : 'primary'}`} disabled={working || !enabled} onClick={() => void perform()}>
-        {working ? <LoaderCircle size={16} className="spin" /> : <Languages size={16} />}{attempted && !working ? '重新翻譯整首' : '翻譯整首歌詞'}</button>
-      {preview && <button className="button secondary" disabled={working} onClick={clearResult}>放棄預覽</button>}
-      {preview && <button className="button primary" disabled={working || previewStale} onClick={applyPreview}>
-        {mode === 'replace' ? '覆蓋為譯文' : '套用雙語歌詞'}
-      </button>}
-    </div>
-  </TranslationFrame>;
+  </>;
+  const progressCard = attempted && (!savedPreview || preview) && <TranslationProgressCard
+    title={working ? canceling ? '取消中' : '全曲翻譯與對齊' : preview ? '已完成' : '已停止'}
+    elapsed={elapsed} message={message} working={working} />;
+
+  return <TranslationFrame provider="gemini" source={source} service={`${models.find(item => item.id === model)?.label} · 線上翻譯`}
+    settings={settings} progress={progressCard} error={error}
+    preview={preview ? { count: preview.results.length, text: exportGemini(previewLines), stale: previewStale, note: '套用時去除無時間戳的空行。' } : undefined}
+    mode={mode} hasOldTranslation={hasOldTranslation} busy={working || (!status && !error)} working={working} canceling={canceling}
+    canTranslate={enabled} canApply={!previewStale} repeat={attempted}
+    onClose={() => cancel(true)} onCancel={() => cancel()} onTranslate={() => void perform()} onDiscard={clearResult} onApply={applyPreview} />;
 }

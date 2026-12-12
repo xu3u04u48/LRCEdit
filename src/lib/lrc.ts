@@ -110,8 +110,12 @@ export function removeLine(lines: Line[], id: string): Line[] {
   return next;
 }
 
+export function isBlankLine(line: Line): boolean {
+  return !line.raw.trim() && !(line.translation?.source === line.raw && line.translation.text.trim());
+}
+
 export function removeBlankLines(lines: Line[]): Line[] {
-  const next = lines.filter(line => line.raw.trim() !== '');
+  const next = lines.filter(line => !isBlankLine(line));
   if (!next.length) return [{ ...lines[0], raw: '', ending: '' }];
   const last = next.length - 1;
   if (next[last].ending) next[last] = { ...next[last], ending: '' };

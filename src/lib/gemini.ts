@@ -102,7 +102,7 @@ export function applyGeminiPreview(lines: Line[], preview: GeminiPreview, revisi
 
 export function activeTranslation(line: Line, parsed: ParsedLine = parseLine(line.raw)): Line['translation'] {
   const entry = line.translation;
-  return entry && parsed.kind !== 'meta' && parsed.text.trim() && entry.source === parsed.text && isTranslationText(entry.text)
+  return entry && parsed.kind !== 'meta' && entry.source === parsed.text && isTranslationText(entry.text)
     ? entry : undefined;
 }
 
@@ -118,8 +118,44 @@ export function exportGemini(lines: Line[]): string {
   return serialize(lines.map((line, index) => entries.has(index) ? { ...line, raw: `${line.raw} (${entries.get(index)})` } : line));
 }
 
-export function restoreGemini(lines: Line[], records: unknown): Line[] {
+export function splitSavedTranslation(line: Line): Line | undefined {
+  const parsed = parseLine(line.raw);
+  if (line.translation || parsed.kind === 'meta' || !parsed.text.endsWith(')')) return;
+  let depth = 1;
+  for (let i = parsed.text.length - 2; i > 0; i--) {
+    const char = parsed.text[i];
+    if (char === ')') depth++;
+    if (char !== '(') continue;
+    depth--;
+    if (depth !== 0) continue;
+    if (parsed.text[i - 1] !== ' ') return;
+    const source = parsed.text.slice(0, i - 1);
+    const raw = parsed.prefix + source;
+    const text = parsed.text.slice(i + 1, -1);
+    if (!source.trim() || source.length > 2000 || raw.length > 10000 || parseLine(raw).kind === 'meta' || !isTranslationText(text)) return;
+    return { ...line, raw, translation: { source, text, target: 'und' } };
+  }
+}
+
+export function restoreGemini(lines: Line[], records: unknown, recoverBilingual = false): Line[] {
   if (!Array.isArray(records) || records.length > 100000) return lines;
+  if (!records.length && recoverBilingual) {
+    const kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+    const han = /\p{Script=Han}/u;
+    let japaneseLines = 0;
+    const split = lines.map(line => {
+      const candidate = splitSavedTranslation(line);
+      const entry = candidate?.translation;
+      const parsed = parseLine(line.raw);
+      if (parsed.kind === 'meta' || !kana.test(entry?.source ?? parsed.text)) return;
+      japaneseLines++;
+      return entry && han.test(entry.text) && !kana.test(entry.text) ? candidate : undefined;
+    });
+    // Require a file-wide pattern before treating parentheses as translations.
+    const pairs = split.filter(Boolean).length;
+    if (pairs >= 2 && pairs * 2 >= japaneseLines) return lines.map((line, index) => split[index] ?? line);
+    return lines;
+  }
   const seen = new Set<number>();
   const updates = new Map<number, Line>();
   for (const record of records) {
@@ -128,9 +164,9 @@ export function restoreGemini(lines: Line[], records: unknown): Line[] {
     const line = lines[record.index];
     const entry = record.translation;
     if (!line || typeof record.raw !== 'string' || record.raw.length > 10000 || !entry || typeof entry.source !== 'string' ||
-        !['zh-TW', 'zh-CN', 'ja', 'en', 'ko'].includes(entry.target) || !isTranslationText(entry.text)) continue;
+        !['zh-TW', 'zh-CN', 'ja', 'en', 'ko', 'und'].includes(entry.target) || !isTranslationText(entry.text)) continue;
     const parsed = parseLine(record.raw);
-    if (parsed.kind === 'meta' || !parsed.text.trim() || entry.source !== parsed.text || `${record.raw} (${entry.text})` !== line.raw) continue;
+    if (parsed.kind === 'meta' || entry.source !== parsed.text || `${record.raw} (${entry.text})` !== line.raw) continue;
     updates.set(record.index, { ...line, raw: record.raw, translation: { source: entry.source, text: entry.text, target: entry.target } });
   }
   return lines.map((line, index) => updates.get(index) || line);

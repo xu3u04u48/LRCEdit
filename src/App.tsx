@@ -2,23 +2,24 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { DragEvent } from 'react';
 import type { DraftSnapshot, UpdateStatus } from './desktop';
 import { AlertCircle, Check, Copy, Eraser, FilePlus, FolderOpen, Keyboard, Languages, LoaderCircle, Minus, Music2, Plus, Redo2, Save, Settings2, Sparkles, Square, Undo2, Upload, X } from 'lucide-react';
-import { Modal } from './components/Modal';
+import { ConfirmModal, Modal, ModalActions } from './components/Modal';
 import { LyricsTable } from './components/LyricsTable';
 import { Player } from './components/Player';
 import { SongInfoDialog } from './components/SongInfoDialog';
 import { ToolsDialog } from './components/ToolsDialog';
 import { RecognitionDialog } from './components/RecognitionDialog';
 import { TranslationWorkspace } from './components/TranslationWorkspace';
-import { geminiRecords, isTranslationText } from './lib/gemini';
+import { activeTranslation, geminiRecords, isTranslationText, splitSavedTranslation } from './lib/gemini';
 import { useAudio } from './hooks/useAudio';
 import { useDocument } from './hooks/useDocument';
 import { useSync } from './hooks/useSync';
 import { findLoopBounds } from './lib/playbackLoop';
 import type { LoopPoint } from './lib/playbackLoop';
 import type { Line, SongInfo } from './lib/lrc';
-import { addLine, clearStamps, compactLyrics, formatStamp, getOffset, parseLine, removeBlankLines, removeLine, serialize, shiftLine, writeSongInfo } from './lib/lrc';
+import { addLine, clearStamps, compactLyrics, formatStamp, getOffset, isBlankLine, parseLine, removeBlankLines, removeLine, serialize, shiftLine, writeSongInfo } from './lib/lrc';
+import { Button, DialogError, TimeAdjustButtons } from './components/UiControls';
 
-type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'clear' | 'recognition' | 'translation' | 'update' | null;
+type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'clear' | 'clear-translations' | 'recognition' | 'translation' | 'update' | null;
 interface LoopSelection { first: LoopPoint; last?: LoopPoint }
 const shortcuts = [
   ['S / ↓', '標記目前歌詞時間'],
@@ -73,13 +74,14 @@ export default function App() {
     id: doc.file?.id || null, text: doc.text, format: doc.format, audioUrl, translations: geminiRecords(doc.lines)
   } : null, [dirty, doc.file, doc.text, doc.format, audioUrl, doc.lines]);
   const rows = useMemo(() => doc.lines.map(line => ({ ...line, parsed: parseLine(line.raw) })), [doc.lines]);
+  const translationCount = useMemo(() => rows.reduce((count, row) => count + Number(Boolean(activeTranslation(row, row.parsed))), 0), [rows]);
   const selectedRow = rows.find(row => row.id === selected) || rows.find(row => row.parsed.kind !== 'meta') || rows[0];
   const selectedId = selectedRow.id;
   const selectedIndex = rows.findIndex(row => row.id === selectedId);
   const offset = useMemo(() => getOffset(doc.lines), [doc.lines]);
   const sync = useSync({ doc, audio, selected: selectedId, offset, advance: autoAdvance, select: setSelected, report, notify: setNotice });
   const timed = rows.some(row => row.parsed.stamps.length > 0);
-  const canRemoveBlank = doc.text.length > 0 && rows.some(row => row.raw.trim() === '');
+  const canRemoveBlank = doc.text.length > 0 && rows.some(isBlankLine);
   const compacted = useMemo(() => compactLyrics(doc.lines), [doc.lines]);
   const timeline = useMemo(() => rows.flatMap(row => row.parsed.stamps.map((stamp, index) => ({
     id: row.id, stamp: index, time: stamp.time - offset / 1000
@@ -360,14 +362,38 @@ export default function App() {
   };
   const change = (id: string, raw: string) => {
     if (lock.current) return;
-    doc.update(lines => lines.map(line => line.id === id ? { ...line, raw } : line), id);
+    const row = rows.find(row => row.id === id);
+    if (!row) return;
+    let translation = row.translation;
+    if (translation?.source === row.parsed.text) {
+      const parsed = parseLine(raw);
+      if (translation.text.trim() && (parsed.kind === 'meta' || parsed.text.length > 2000 || raw.length > 10000)) {
+        report('有譯文的原文須為單行歌詞，最多 2000 字元');
+        return;
+      }
+      translation = { ...translation, source: parsed.text };
+    }
+    doc.update(lines => lines.map(line => line.id === id ? { ...line, raw, translation } : line), id);
     setNotice('');
+  };
+  const separateTranslation = (id: string) => {
+    if (lock.current) return false;
+    const row = doc.lines.find(line => line.id === id);
+    const separated = row && splitSavedTranslation(row);
+    if (!separated) return false;
+    doc.update(lines => lines.map(line => line === row ? separated : line));
+    setNotice('已分離原文與譯文，可使用復原還原');
+    return true;
   };
   const changeTranslation = (id: string, text: string) => {
     if (lock.current) return;
     const row = rows.find(row => row.id === id);
     const entry = row?.translation;
     if (!entry || entry.source !== row.parsed.text || entry.text === text) return;
+    if (text.trim() && (row.parsed.text.length > 2000 || row.raw.length > 10000)) {
+      report('有譯文的原文最多 2000 字元');
+      return;
+    }
     if (text.trim() && !isTranslationText(text)) {
       report('請輸入有效的單行譯文，最多 4000 字元');
       return;
@@ -375,6 +401,12 @@ export default function App() {
     doc.update(lines => lines.map(line => line.id === id && line.translation === entry
       ? { ...line, translation: { ...entry, text } } : line), `translation:${id}`);
     setNotice('');
+  };
+  const removeTranslations = () => {
+    if (busy || lock.current || !translationCount) return;
+    doc.update(lines => lines.map(line => line.translation ? { ...line, translation: undefined } : line));
+    setNotice(`已刪除 ${translationCount} 行譯文，可使用復原還原`);
+    setDialog(null);
   };
   const insert = () => {
     if (lock.current) return;
@@ -537,50 +569,50 @@ export default function App() {
           </div>
           <div className="header-actions">
             <div className="action-group" role="group" aria-label="新增與開啟">
-              <button className="button secondary" title="新增歌詞（Ctrl N）" disabled={busy || unavailable} onClick={() => void newDocument()}><FilePlus size={16} />新增歌詞</button>
-              <button className="button secondary" title="開啟歌詞（Ctrl O）" disabled={busy || unavailable} onClick={() => void openLyrics()}><FolderOpen size={16} />開啟歌詞</button>
-              <button className="button secondary" disabled={busy || unavailable} onClick={() => showDialog('paste')}><Upload size={16} />貼上歌詞</button>
-              <button className="button secondary" disabled={busy || unavailable} onClick={() => { void openAudio(); editor.current?.focus({ preventScroll: true }); }}><Music2 size={16} />{audio.file ? '更換音訊' : '開啟音訊'}</button>
+              <Button variant="secondary" title="新增歌詞（Ctrl N）" disabled={busy || unavailable} onClick={() => void newDocument()}><FilePlus size={16} />新增歌詞</Button>
+              <Button variant="secondary" title="開啟歌詞（Ctrl O）" disabled={busy || unavailable} onClick={() => void openLyrics()}><FolderOpen size={16} />開啟歌詞</Button>
+              <Button variant="secondary" disabled={busy || unavailable} onClick={() => showDialog('paste')}><Upload size={16} />貼上歌詞</Button>
+              <Button variant="secondary" disabled={busy || unavailable} onClick={() => { void openAudio(); editor.current?.focus({ preventScroll: true }); }}><Music2 size={16} />{audio.file ? '更換音訊' : '開啟音訊'}</Button>
             </div>
             <div className="action-group" role="group" aria-label="儲存檔案">
-              <button className="button secondary" title="另存新檔（Ctrl Shift S）" disabled={busy || unavailable} onClick={() => void run(async () => { await save(true); })}>另存新檔</button>
-              <button className="button primary" title="儲存（Ctrl S）" disabled={busy || unavailable} onClick={() => void run(async () => { await save(); })}>
+              <Button variant="secondary" title="另存新檔（Ctrl Shift S）" disabled={busy || unavailable} onClick={() => void run(async () => { await save(true); })}>另存新檔</Button>
+              <Button variant="primary" title="儲存（Ctrl S）" disabled={busy || unavailable} onClick={() => void run(async () => { await save(); })}>
                 {busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />}儲存
-              </button>
+              </Button>
             </div>
             <div className="action-group" role="group" aria-label="設定與工具">
-              <button className="icon-button" title="設定、工具與操作說明" disabled={busy} onClick={() => showDialog('tools')}><Settings2 size={16} /></button>
+              <Button variant="icon" title="設定、工具與操作說明" disabled={busy} onClick={() => showDialog('tools')}><Settings2 size={16} /></Button>
             </div>
           </div>
           {controlWindow && <div className="window-controls" role="group" aria-label="視窗控制">
-            <button type="button" className="window-control" aria-label="最小化" title="最小化" onClick={() => controlWindow('minimize')}><Minus size={15} /></button>
-            <button type="button" className="window-control" aria-label={maximizeLabel} title={maximizeLabel} onClick={() => controlWindow('toggle-maximize')}>
+            <Button type="button" className="window-control" aria-label="最小化" title="最小化" onClick={() => controlWindow('minimize')}><Minus size={15} /></Button>
+            <Button type="button" className="window-control" aria-label={maximizeLabel} title={maximizeLabel} onClick={() => controlWindow('toggle-maximize')}>
               {maximized ? <Copy size={13} /> : <Square size={13} />}
-            </button>
-            <button type="button" className="window-control window-control-close" aria-label="關閉視窗" title="關閉視窗" onClick={() => controlWindow('close')}><X size={16} /></button>
+            </Button>
+            <Button type="button" className="window-control window-control-close" aria-label="關閉視窗" title="關閉視窗" onClick={() => controlWindow('close')}><X size={16} /></Button>
           </div>}
         </header>
 
         {(error || unavailable) && (
           <div className="error-banner" role="alert">
             <AlertCircle size={18} /><span>{unavailable ? '桌面檔案介面尚未連接，請使用 Electron 開啟此應用程式。' : error}</span>
-            {!unavailable && <button title="關閉錯誤訊息" onClick={() => setError('')}><X size={16} /></button>}
+            {!unavailable && <Button title="關閉錯誤訊息" onClick={() => setError('')}><X size={16} /></Button>}
           </div>
         )}
         <Player audio={audio} busy={busy || unavailable} dragging={dragging && !busy && dialog === null}
           focusEditor={() => editor.current?.focus({ preventScroll: true })} />
         <div className="editor-toolbar">
           <div className="action-group" role="group" aria-label="復原與重做">
-            <button className="icon-button" title="復原（Ctrl Z）" disabled={busy || !doc.canUndo} onClick={doc.undo}><Undo2 size={16} /></button>
-            <button className="icon-button" title="重做（Ctrl Shift Z）" disabled={busy || !doc.canRedo} onClick={doc.redo}><Redo2 size={16} /></button>
+            <Button variant="icon" title="復原（Ctrl Z）" disabled={busy || !doc.canUndo} onClick={doc.undo}><Undo2 size={16} /></Button>
+            <Button variant="icon" title="重做（Ctrl Shift Z）" disabled={busy || !doc.canRedo} onClick={doc.redo}><Redo2 size={16} /></Button>
           </div>
           <div className="sync-controls">
-            <button className="button secondary" disabled={busy || !sync.canPrevious} onClick={() => syncAction(sync.previous)}>上一句<kbd>W / ↑</kbd></button>
-            <button className="button secondary" title="以目前播放時間標記空白段落（Enter）" disabled={!canMark} onClick={insertBlank}>標記空白段落<kbd>Enter</kbd></button>
-            <button className="button mark-button" disabled={!canMark} onClick={() => syncAction(sync.stamp)}><Plus size={16} />標記時間<kbd>S / ↓</kbd></button>
-            <button className="button secondary recognition-entry" title={audio.ready ? '為現有歌詞自動加入時間軸，保留歌詞文字' : '請先載入音訊與歌詞'} disabled={busy || !audio.ready || unavailable} onClick={() => showDialog('recognition')}><Sparkles size={16} />AI智慧對軸</button>
-            <button className="button secondary" title="翻譯現有歌詞，保留時間軸" disabled={busy || unavailable || !rows.some(row => row.parsed.kind !== 'meta' && row.parsed.text.trim())} onClick={() => showDialog('translation')}><Languages size={16} />AI翻譯</button>
-            <button className="button secondary danger-hover" title="清除所有歌詞時間軸，保留歌詞文字；需確認，可復原（X）" disabled={busy || !timed} onClick={() => showDialog('clear')}><Eraser size={16} />清除時間軸<kbd>X</kbd></button>
+            <Button variant="secondary" disabled={busy || !sync.canPrevious} onClick={() => syncAction(sync.previous)}>上一句<kbd>W / ↑</kbd></Button>
+            <Button variant="secondary" title="以目前播放時間標記空白段落（Enter）" disabled={!canMark} onClick={insertBlank}>標記空白段落<kbd>Enter</kbd></Button>
+            <Button variant="mark" disabled={!canMark} onClick={() => syncAction(sync.stamp)}><Plus size={16} />標記時間<kbd>S / ↓</kbd></Button>
+            <Button variant="secondary" className="recognition-entry" title={audio.ready ? '為現有歌詞自動加入時間軸，保留歌詞文字' : '請先載入音訊與歌詞'} disabled={busy || !audio.ready || unavailable} onClick={() => showDialog('recognition')}><Sparkles size={16} />AI智慧對軸</Button>
+            <Button variant="secondary" title="翻譯現有歌詞，保留時間軸" disabled={busy || unavailable || !rows.some(row => row.parsed.kind !== 'meta' && row.parsed.text.trim())} onClick={() => showDialog('translation')}><Languages size={16} />AI翻譯</Button>
+            <Button variant="secondary" className="danger-hover" title="清除所有歌詞時間軸，保留歌詞文字；需確認，可復原（X）" disabled={busy || !timed} onClick={() => showDialog('clear')}><Eraser size={16} />清除時間軸<kbd>X</kbd></Button>
           </div>
           <label className="advance-label"><input type="checkbox" checked={autoAdvance} disabled={busy} onChange={event => changeFollow(event.target.checked)} />滾動編輯焦點</label>
         </div>
@@ -589,15 +621,17 @@ export default function App() {
           <LyricsTable rows={rows} selected={selectedId} active={audio.ready ? active : new Set<string>()} loopRows={loopRows}
             loop={audio.ready ? { picking: pickingLoop, active: Boolean(loopBounds), canStart: canLoop, canEnd: canLoop && selectedIndex >= loopFirstIndex,
               description: loopDescription, playLine: () => pickLoopStart(true), pickStart: () => pickLoopStart(false), pickEnd: pickLoopEnd, stop: stopLoop } : undefined}
-            playingId={audio.playing ? current?.id : undefined} follow={autoAdvance && !pickingLoop} busy={busy} canSeek={audio.ready} canRemoveBlank={canRemoveBlank}
-            select={id => { doc.breakGroup(); setSelected(id); }} change={change} changeTranslation={changeTranslation} editTime={id => showDialog('time', id)}
+            playingId={audio.playing ? current?.id : undefined} follow={autoAdvance && !pickingLoop} busy={busy} canSeek={audio.ready}
+            canRemoveBlank={canRemoveBlank} hasTranslations={translationCount > 0}
+            select={id => { doc.breakGroup(); setSelected(id); }} change={change} changeTranslation={changeTranslation}
+            separateTranslation={separateTranslation} removeTranslations={() => showDialog('clear-translations')} editTime={id => showDialog('time', id)}
             seek={seekLine} insert={insert} remove={remove} removeBlank={removeBlank} breakGroup={doc.breakGroup} report={report} />
         </div>
 
         <footer className="workspace-footer">
           <span className={dirty ? 'status-summary status-dirty' : 'status-summary'}>{busy ? <LoaderCircle size={12} className="spin" /> : <Check size={12} />}{busy ? '正在處理…' : dirty ? '尚未儲存' : '已就緒'}<span className="status-divider" aria-hidden="true" /><span className="encoding-label">{encodingLabel}</span></span>
           <span role="status" aria-live="polite">{focused ? notice : '點一下視窗，啟用快捷鍵'}</span>
-          <button onClick={() => showDialog('help')} disabled={busy}><Keyboard size={13} />快捷鍵</button>
+          <Button onClick={() => showDialog('help')} disabled={busy}><Keyboard size={13} />快捷鍵</Button>
         </footer>
       </main>
 
@@ -609,10 +643,10 @@ export default function App() {
               {updatePrompt.notes || '這個版本尚未提供更新說明'}
             </p>
           </section>
-          <div className="modal-actions">
-            <button className="button secondary" onClick={closeDialog}>稍後</button>
-            <button className="button primary" onClick={() => showDialog('tools')}>查看更新</button>
-          </div>
+          <ModalActions>
+            <Button variant="secondary" onClick={closeDialog}>稍後</Button>
+            <Button variant="primary" onClick={() => showDialog('tools')}>查看更新</Button>
+          </ModalActions>
         </Modal>
       )}
       {dialog === 'info' && <SongInfoDialog lines={doc.lines} metadata={audio.file?.metadata} apply={applyInfo} close={closeDialog} />}
@@ -635,9 +669,13 @@ export default function App() {
           reset={() => void newDocument(true)} close={() => { if (!busy) setDialog(null); }} />
       )}
       {dialog === 'clear' && (
-        <Modal title="清除時間標記？" description="保留歌詞文字、空白行與中繼標籤，只移除可辨識的行首時間軸；此操作可復原。" onClose={() => setDialog(null)}>
-          <div className="modal-actions"><button className="button secondary" onClick={() => setDialog(null)}>取消</button><button className="button danger" onClick={() => { applyLines(clearStamps(doc.lines), '已清除時間標記，可使用復原還原'); setDialog(null); }}>清除時間標記</button></div>
-        </Modal>
+        <ConfirmModal title="清除時間標記？" description="保留歌詞文字、空白行與中繼標籤，只移除可辨識的行首時間軸；此操作可復原。"
+          action="清除時間標記" onClose={() => setDialog(null)}
+          onConfirm={() => { applyLines(clearStamps(doc.lines), '已清除時間標記，可使用復原還原'); setDialog(null); }} />
+      )}
+      {dialog === 'clear-translations' && (
+        <ConfirmModal title="刪除全部譯文？" description={`將刪除目前歌詞檔的 ${translationCount} 行譯文，保留原文與時間軸，可使用復原還原`}
+          action="刪除全部譯文" disabled={busy || !translationCount} onClose={closeDialog} onConfirm={removeTranslations} />
       )}
       {(dialog === 'paste' || dialog === 'time' || dialog === 'help') && (
         <Modal key={dialog} title={dialog === 'paste' ? '貼上歌詞' : dialog === 'time' ? '編輯時間軸' : '操作與快捷鍵'}
@@ -648,7 +686,7 @@ export default function App() {
           {dialog === 'help' ? (
             <>
               <div className="shortcut-list">{shortcuts.map(([key, description]) => <div key={key}><span>{description}</span><kbd>{key}</kbd></div>)}</div>
-              <div className="modal-actions"><button className="button primary" onClick={closeDialog}>知道了</button></div>
+              <ModalActions><Button variant="primary" onClick={closeDialog}>知道了</Button></ModalActions>
             </>
           ) : (
             <>
@@ -662,13 +700,12 @@ export default function App() {
                     onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) applyDraft(); }} />
                   <p className="dialog-note">多時間軸請連續填入，例如 [00:12.34][01:24.56]。</p>
                   <div className="adjust-buttons">
-                    <button disabled={busy || !canAdjustTime} onClick={() => setDraft(value => shiftLine(value, -0.01))}><Minus size={14} />0.01 秒</button>
-                    <button disabled={busy || !canAdjustTime} onClick={() => setDraft(value => shiftLine(value, 0.01))}><Plus size={14} />0.01 秒</button>
+                    <TimeAdjustButtons disabled={busy || !canAdjustTime} shift={delta => setDraft(value => shiftLine(value, delta))} />
                   </div>
                 </>
               )}
-              {dialogError && <p className="dialog-error" role="alert">{dialogError}</p>}
-              <div className="modal-actions"><button className="button secondary" disabled={busy} onClick={() => setDialog(null)}>取消</button><button className="button primary" disabled={busy || (dialog === 'paste' && !draft)} onClick={applyDraft}>套用</button></div>
+              {dialogError && <DialogError>{dialogError}</DialogError>}
+              <ModalActions><Button variant="secondary" disabled={busy} onClick={() => setDialog(null)}>取消</Button><Button variant="primary" disabled={busy || (dialog === 'paste' && !draft)} onClick={applyDraft}>套用</Button></ModalActions>
             </>
           )}
         </Modal>

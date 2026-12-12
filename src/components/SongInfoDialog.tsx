@@ -3,7 +3,8 @@ import { Check } from 'lucide-react';
 import type { Line, SongInfo } from '../lib/lrc';
 import type { AudioMetadata } from '../desktop';
 import { readSongInfo } from '../lib/lrc';
-import { Modal } from './Modal';
+import { Modal, ModalActions } from './Modal';
+import { Button, DialogError } from './UiControls';
 
 interface Props {
   lines: Line[];
@@ -38,8 +39,8 @@ export function SongInfoDialog({ lines, metadata, apply, close }: Props) {
             </label>
           ))}
         </div>
-        {error && <p className="dialog-error" role="alert">{error}</p>}
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={close}>取消</button><button type="submit" className="button primary"><Check size={15} />套用資訊</button></div>
+        {error && <DialogError>{error}</DialogError>}
+        <ModalActions><Button type="button" variant="secondary" onClick={close}>取消</Button><Button type="submit" variant="primary"><Check size={15} />套用資訊</Button></ModalActions>
       </form>
     </Modal>
   );

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { FileText, Keyboard, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { FileText, Keyboard, RotateCcw, Trash2 } from 'lucide-react';
 import type { Format, UpdateStatus } from '../desktop';
 import { version } from '../../package.json';
-import { Modal } from './Modal';
+import { Modal, ModalActions } from './Modal';
+import { Button, DialogError, TimeAdjustButtons } from './UiControls';
 
 interface Props {
   format: Format;
@@ -45,19 +46,19 @@ export function ToolsDialog({ format, busy, timed, canCompact, error, update, ch
   return (
     <Modal title="工具" onClose={close}>
       <fieldset className="tool-list" disabled={busy}>
-        <button className="tool-button" onClick={showInfo}><FileText size={17} /><span>歌曲資訊</span><kbd>R</kbd></button>
-        <button className="tool-button" onClick={showHelp}><Keyboard size={17} /><span>操作與快捷鍵</span></button>
+        <Button className="tool-button" onClick={showInfo}><FileText size={17} /><span>歌曲資訊</span><kbd>R</kbd></Button>
+        <Button className="tool-button" onClick={showHelp}><Keyboard size={17} /><span>操作與快捷鍵</span></Button>
         <div className="tool-row">
           <div><strong>LRCEdit {version}</strong>{updateMessage && <p role="status">{updateMessage}</p>}
             {openError && <p role="alert">{openError}</p>}</div>
           <div className="tool-actions">
             {update.status === 'available' && update.canDownload ?
-              <button className="button primary" onClick={downloadUpdate}>下載更新</button> :
-              update.status === 'ready' ? <button className="button primary" onClick={installUpdate}>關閉並安裝</button> :
-                <button className="button secondary" disabled={updateBusy} onClick={checkUpdate}>
+              <Button variant="primary" onClick={downloadUpdate}>下載更新</Button> :
+              update.status === 'ready' ? <Button variant="primary" onClick={installUpdate}>關閉並安裝</Button> :
+                <Button variant="secondary" disabled={updateBusy} onClick={checkUpdate}>
                   {update.status === 'checking' ? '檢查中…' : '檢查更新'}
-                </button>}
-            <button className="button secondary" onClick={() => void openReleases()}>GitHub 發行版</button>
+                </Button>}
+            <Button variant="secondary" onClick={() => void openReleases()}>GitHub 發行版</Button>
           </div>
         </div>
         <div className="tool-row">
@@ -73,19 +74,18 @@ export function ToolsDialog({ format, busy, timed, canCompact, error, update, ch
         <div className="tool-row">
           <div><strong>整份歌詞時間微調</strong><p>調整全部時間軸，低於零設為零。</p></div>
           <div className="tool-actions">
-            <button className="button secondary" disabled={!timed} onClick={() => shift(-0.01)}><Minus size={14} />0.01 秒</button>
-            <button className="button secondary" disabled={!timed} onClick={() => shift(0.01)}><Plus size={14} />0.01 秒</button>
+            <TimeAdjustButtons variant="secondary" disabled={!timed} shift={shift} />
           </div>
         </div>
         <div className="tool-row">
           <div><strong>精簡歌詞</strong><p>合併文字完全相同的已標記歌詞，保留全部時間軸；空白段落不合併。</p></div>
-          <button className="button secondary" disabled={!canCompact} onClick={compact}>精簡歌詞</button>
+          <Button variant="secondary" disabled={!canCompact} onClick={compact}>精簡歌詞</Button>
         </div>
-        <button className="tool-button danger-hover" disabled={!timed} onClick={clear}><Trash2 size={17} /><span>清除時間標記</span><kbd>X</kbd></button>
-        <button className="tool-button danger-hover" onClick={reset}><RotateCcw size={17} /><span>重設全部</span></button>
+        <Button className="tool-button danger-hover" disabled={!timed} onClick={clear}><Trash2 size={17} /><span>清除時間標記</span><kbd>X</kbd></Button>
+        <Button className="tool-button danger-hover" onClick={reset}><RotateCcw size={17} /><span>重設全部</span></Button>
       </fieldset>
-      {error && <p className="dialog-error" role="alert">{error}</p>}
-      <div className="modal-actions"><button className="button primary" disabled={busy} onClick={close}>關閉</button></div>
+      {error && <DialogError>{error}</DialogError>}
+      <ModalActions><Button variant="primary" disabled={busy} onClick={close}>關閉</Button></ModalActions>
     </Modal>
   );
 }

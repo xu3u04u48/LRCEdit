@@ -43,6 +43,16 @@ const devUrl = !app.isPackaged && process.env.LRC_DEV_URL === 'http://127.0.0.1:
 const rendererUrl = pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
 const filters = [{ name: 'LRC 歌詞', extensions: ['lrc'] }, { name: '文字檔案', extensions: ['txt'] }];
 const audioExtensions = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'webm'];
+async function chooseFile(title, filters) {
+  const { canceled, filePaths } = await dialog.showOpenDialog(window, { title, filters, properties: ['openFile'] });
+  return canceled ? null : filePaths[0] || null;
+}
+
+async function showChoice(options) {
+  const { response } = await dialog.showMessageBox(window, { ...options, noLink: true });
+  return response;
+}
+
 const drafts = createDraftStore(path.join(app.getPath('userData'), 'recovery'));
 const digestLyrics = bytes => createHash('sha256').update(bytes).digest('hex');
 const updates = createUpdates({
@@ -92,13 +102,13 @@ handle('draft:recover', async () => {
   const candidate = await drafts.latest();
   if (!candidate) return null;
   const { text, format, translations, source, audioPath } = candidate.value;
-  const answer = await dialog.showMessageBox(window, {
+  const response = await showChoice({
     type: 'question', title: '復原本機草稿', message: '發現未儲存的歌詞草稿。',
     detail: `${source ? path.basename(source.path) : '未命名.lrc'} · ${candidate.modifiedAt.toLocaleString('zh-TW')}\n復原會載入編輯器，按「儲存」才會寫入歌詞檔。`,
-    buttons: ['復原草稿', '稍後處理', '捨棄草稿'], defaultId: 0, cancelId: 1, noLink: true
+    buttons: ['復原草稿', '稍後處理', '捨棄草稿'], defaultId: 0, cancelId: 1
   });
-  if (answer.response === 1) return null;
-  if (answer.response === 2) { await drafts.discard(candidate); return null; }
+  if (response === 1) return null;
+  if (response === 2) { await drafts.discard(candidate); return null; }
 
   await drafts.claim(candidate);
   document = source ? { ...source, id: randomUUID() } : null;
@@ -156,9 +166,8 @@ ipcMain.handle('recognition:cancel', (event, requestId) => {
 });
 
 handle('lyrics:open', async () => {
-  const choice = await dialog.showOpenDialog(window, { title: '開啟歌詞', filters, properties: ['openFile'] });
-  if (choice.canceled || !choice.filePaths[0]) return null;
-  const filePath = choice.filePaths[0];
+  const filePath = await chooseFile('開啟歌詞', filters);
+  if (!filePath) return null;
   const loaded = await readLyrics(filePath);
   let linkedAudio = null;
   let warning;
@@ -206,12 +215,12 @@ handle('lyrics:save', async request => {
     let disk = null;
     try { disk = await fs.readFile(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (!disk || digestLyrics(disk) !== current.digest) {
-      const answer = await dialog.showMessageBox(window, {
+      const response = await showChoice({
         type: 'warning', title: '原始檔案已變更',
         message: '此歌詞檔已被其他程式修改或移除。', detail: '覆寫會以目前編輯內容取代磁碟上的版本。選擇取消可保留內容並改用另存新檔。',
-        buttons: ['取消', '覆寫檔案'], defaultId: 0, cancelId: 0, noLink: true
+        buttons: ['取消', '覆寫檔案'], defaultId: 0, cancelId: 0
       });
-      if (answer.response !== 1) return null;
+      if (response !== 1) return null;
     }
   }
   const format = request.format || current?.format || { encoding: 'utf-8', bom: false };
@@ -242,12 +251,8 @@ async function loadAudio(filePath) {
 }
 
 handle('audio:open', async () => {
-  const choice = await dialog.showOpenDialog(window, {
-    title: '開啟音訊', properties: ['openFile'],
-    filters: [{ name: '音訊檔案', extensions: audioExtensions }]
-  });
-  if (choice.canceled || !choice.filePaths[0]) return null;
-  return loadAudio(choice.filePaths[0]);
+  const filePath = await chooseFile('開啟音訊', [{ name: '音訊檔案', extensions: audioExtensions }]);
+  return filePath ? loadAudio(filePath) : null;
 });
 
 handle('audio:drop', loadAudio);
@@ -255,13 +260,13 @@ handle('audio:drop', loadAudio);
 handle('document:confirm', async keepDraft => {
   const choices = keepDraft === true ? ['save', 'keep', 'discard', 'cancel'] : ['save', 'discard', 'cancel'];
   const labels = { save: '儲存', keep: '保留草稿', discard: '不儲存', cancel: '取消' };
-  const answer = await dialog.showMessageBox(window, {
+  const response = await showChoice({
     type: 'question', title: '尚有未儲存的變更', message: '要先儲存目前的歌詞與音訊位置嗎？',
     detail: keepDraft === true ? '可保留本機草稿，下次開啟時選擇復原。選擇不儲存會捨棄目前的變更。' :
       '選擇不儲存並離開目前文件會捨棄尚未寫入檔案的歌詞或音訊位置變更。',
-    buttons: choices.map(choice => labels[choice]), defaultId: 0, cancelId: choices.length - 1, noLink: true
+    buttons: choices.map(choice => labels[choice]), defaultId: 0, cancelId: choices.length - 1
   });
-  return choices[answer.response];
+  return choices[response];
 });
 
 ipcMain.on('document:dirty', (event, value) => {

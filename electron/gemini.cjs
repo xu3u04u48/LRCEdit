@@ -15,6 +15,7 @@ const messages = {
   TIMEOUT: 'Gemini 請求逾時，有限次重試後仍未完成。本次未寫入，可稍後重試。',
   SERVICE: 'Gemini 暫時無法提供服務，已停止重試。請稍後重試這次翻譯。',
   INVALID_RESPONSE: 'Gemini 回應的 JSON、ID 或譯文不正確，本次未寫入。',
+  COPIED_SOURCE: 'Gemini 將多行日文原樣填入譯文，未完成翻譯。原有譯文已保留。',
   BLOCKED: 'Gemini 封鎖了本次內容，未寫入任何結果；原有譯文保留。',
   INCOMPLETE: 'Gemini 輸出截斷或未完整結束，本次未寫入，也不會自動拆批。',
   CANCELED: '已取消 Gemini 翻譯；本次未寫入，原有譯文保留。',
@@ -57,7 +58,7 @@ function readOutput(body) {
   return data;
 }
 
-function readTranslations(data, originals, wholeSong) {
+function readTranslations(data, originals, target, wholeSong) {
   if (!data || Object.keys(data).length !== 1 || !Array.isArray(data.items) || data.items.length !== originals.length) throw failure('INVALID_RESPONSE');
   const expected = new Set(originals.map(item => item.id));
   const entries = new Map();
@@ -69,6 +70,19 @@ function readTranslations(data, originals, wholeSong) {
     const translation = wholeSong ? item.translation.replace(/\p{P}+/gu, ' ').replace(/[ \t]+/g, ' ').trim() : item.translation.trim();
     if (!translation) throw failure('INVALID_RESPONSE');
     entries.set(item.id, { id: item.id, translation });
+  }
+  if (wholeSong && target !== 'ja') {
+    const normalize = text => text.normalize('NFKC').replace(/[\p{P}\s]/gu, '');
+    const japanese = new Set();
+    const copied = new Set();
+    for (const { id, text } of originals) {
+      const source = normalize(text);
+      const kana = source.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu);
+      if (source.length < 8 || !kana || kana.length < 4) continue;
+      japanese.add(source);
+      if (source === normalize(entries.get(id).translation)) copied.add(source);
+    }
+    if (copied.size >= 2 && copied.size * 2 >= japanese.size) throw failure('COPIED_SOURCE');
   }
   return originals.map(item => entries.get(item.id));
 }
@@ -138,7 +152,8 @@ function createGemini({ fetchImpl = globalThis.fetch, getKey = () => process.env
         '保持人名、人稱與稱謂一致，不確定的人稱保持省略。' +
         (request.prompt ? `\n使用者的翻譯品質偏好：\n${request.prompt}\n` : '') +
         (wholeSong ?
-          '\n固定輸出契約（優先於任何衝突的偏好）：理解相鄰行的完整句意後，直接依原文每個 id 輸出一筆譯文。' +
+          `\n固定輸出契約（優先於任何衝突的偏好）：理解相鄰行的完整句意後，依每個原文 id 輸出一筆${languages[request.target]}譯文。` +
+          'translation 欄位只填譯成目標語言的句子。原文與目標語言不同時，翻譯完整句意，不把來源句原樣放進譯文欄。專有名詞可依慣例保留。' +
           '跨行的核心動作與其受詞或必要補語須維持完整，分配到原文動詞所在行；前一行保留自身其餘句意。' +
           '避免把後行動作提前或重複翻譯，保留原文的敘述或請求語氣與動作方向。名詞句與續句也要按原意回填。' +
           '譯文不加標點，以空格分隔停頓。不得合併、新增、遺漏或重排項目，僅回傳指定 JSON。' :
@@ -175,7 +190,7 @@ function createGemini({ fetchImpl = globalThis.fetch, getKey = () => process.env
             throw error;
           }
           if (controller.signal.aborted) throw failure('CANCELED');
-          return readTranslations(readOutput(value), request.items, wholeSong);
+          return readTranslations(readOutput(value), request.items, request.target, wholeSong);
         } catch (cause) {
           if (controller.signal.aborted) throw failure('CANCELED');
           error = timeout.signal.aborted ? Object.assign(failure('TIMEOUT'), { retryable: true })

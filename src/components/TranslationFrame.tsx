@@ -1,25 +1,104 @@
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Modal } from './Modal';
+import { Languages } from 'lucide-react';
+import type { TranslationMode } from '../desktop';
+import { ModalActions } from './Modal';
+import { AiInputSummary, Button, CancelOperationButton, DialogError, LyricsPreview, LyricsResult, ProgressBar } from './UiControls';
 
 export type TranslationProvider = 'qwen' | 'gemini';
+export interface TranslationSource { id: string; text: string; time: string }
 export const TranslationHost = createContext<{
   register(provider: TranslationProvider, close: () => void): () => void;
   reportBusy(provider: TranslationProvider, busy: boolean): void;
 } | null>(null);
 
 interface Props {
-  provider: TranslationProvider; busy: boolean; title: string; description: string;
+  provider: TranslationProvider;
+  source: TranslationSource[];
+  service: string;
+  settings: ReactNode;
+  progress: ReactNode;
+  error: string;
+  preview?: { count: number; text: string; note: string; details?: ReactNode; stale?: boolean };
+  mode: TranslationMode;
+  hasOldTranslation: boolean;
+  busy: boolean;
+  working: boolean;
+  canceling: boolean;
+  canTranslate: boolean;
+  canApply: boolean;
+  repeat: boolean;
   onClose(): void;
-  children: ReactNode;
+  onCancel(): void;
+  onTranslate(): void;
+  onDiscard(): void;
+  onApply(): void;
 }
 
-export function TranslationFrame({ provider, busy, title, description, onClose, children }: Props) {
+export function TranslationFrame({ provider, source, service, settings, progress, error, preview, mode, hasOldTranslation,
+  busy, working, canceling, canTranslate, canApply, repeat, onClose, onCancel, onTranslate, onDiscard, onApply }: Props) {
   const host = useContext(TranslationHost);
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
   useLayoutEffect(() => host?.register(provider, () => close.current()), [host, provider]);
   useLayoutEffect(() => { host?.reportBusy(provider, busy); }, [host, provider, busy]);
-  return host ? <div className="translation-page">{children}</div>
-    : <Modal className="translation-modal" title={title} description={description} onClose={onClose}><div className="translation-page">{children}</div></Modal>;
+  const providerName = provider === 'qwen' ? '本地翻譯' : '線上翻譯';
+  const applyLabel = mode === 'replace' ? '覆蓋為譯文' : hasOldTranslation ? '取代舊譯文' : '套用雙語歌詞';
+  const applyNote = mode === 'replace' ? '套用後會以譯文取代原文。' :
+    hasOldTranslation ? '新譯文會取代對應行的舊譯文，保留原文。' : '譯文會加在原文後方。';
+
+  return <div className="translation-page">
+    <AiInputSummary icon={<Languages size={18} />} text={`${source.length} 行歌詞`} service={service} />
+    <div className="translation-layout">
+      <aside className="translation-settings" aria-label={`${providerName}設定`}>
+        <h3 className="translation-section-heading">翻譯設定</h3>
+        {settings}
+      </aside>
+      <section className="translation-work" aria-label={`${providerName}進度與結果`}>
+        {progress}
+        {error && <DialogError>{error}</DialogError>}
+        {preview ? <LyricsResult className="translation-result" title="翻譯預覽" summary={`${preview.count} 行 · 尚未套用`}>
+          {preview.details}
+          {preview.stale ? <DialogError>文件已變更，請重新翻譯。</DialogError>
+            : <LyricsPreview label="翻譯套用前預覽" value={preview.text} />}
+          {!preview.stale && <p className="dialog-note">{applyNote}{preview.note}</p>}
+        </LyricsResult> : source.length > 0 ? <div className="translation-source">
+          <div className="translation-section-title"><h3>來源歌詞</h3><span>{source.length} 行 · 全曲翻譯</span></div>
+          <ol className="translation-source-list">{source.map(row => <li key={row.id}>
+            <span>{row.time || '未標記'}</span><p>{row.text}</p>
+          </li>)}</ol>
+        </div> : <p className="dialog-note">請先貼上或開啟歌詞。</p>}
+      </section>
+    </div>
+    <ModalActions className="translation-footer">
+      {preview && <span className="translation-footer-note">校對後再套用，可使用復原還原</span>}
+      {working ? <CancelOperationButton canceling={canceling} onClick={onCancel} />
+        : <Button variant={preview ? 'secondary' : 'primary'} disabled={!canTranslate} onClick={onTranslate}>
+          <Languages size={16} />{repeat || preview || hasOldTranslation ? '重新翻譯' : '翻譯整首歌詞'}
+        </Button>}
+      {preview && !working && <>
+        <Button variant="secondary" onClick={onDiscard}>放棄預覽</Button>
+        <Button variant="primary" disabled={!canApply || preview.stale} onClick={onApply}>{applyLabel}</Button>
+      </>}
+    </ModalActions>
+  </div>;
+}
+
+export function translationDuration(milliseconds: number) {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60]
+    .slice(seconds >= 3600 ? 0 : 1).map(value => String(value).padStart(2, '0')).join(':');
+}
+
+export function TranslationProgressCard({ title, elapsed, message, percent, working, children }: {
+  title: string; elapsed: number; message: string; percent?: number | null; working: boolean; children?: ReactNode;
+}) {
+  return <div className="recognition-progress translation-progress">
+    <div className="translation-progress-heading"><strong>{title}</strong>
+      <span className="translation-elapsed" role="timer" aria-live="off">已耗 {translationDuration(elapsed)}</span></div>
+    <div className="translation-progress-details"><span role="status">{message}</span>
+      {percent != null && <span className="translation-elapsed">已完成 {percent}%</span>}</div>
+    {working && <ProgressBar percent={percent} label="作業進度" />}
+    {children}
+  </div>;
 }

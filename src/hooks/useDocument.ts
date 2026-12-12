@@ -45,7 +45,7 @@ export function useDocument() {
 
   const reset = useCallback((content: string, info: FileInfo | null = null, isSaved = true, records?: unknown, draftFormat?: Format) => {
     revision.current++;
-    const present = restoreGemini(parseLines(content), records);
+    const present = restoreGemini(parseLines(content), records, Boolean(info && isSaved));
     setHistory({ past: [], present, future: [], group: null });
     setFile(info);
     setSaved(isSaved ? content : '');

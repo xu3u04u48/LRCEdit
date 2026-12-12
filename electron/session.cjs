@@ -37,7 +37,7 @@ function validTranslations(records) {
     record.translation && Object.keys(record.translation).length === 3 && typeof record.translation.source === 'string' &&
     record.translation.source.length <= 2000 && typeof record.translation.text === 'string' && record.translation.text.trim() &&
     record.translation.text.length <= 4000 && !/[\r\n\0]/.test(record.raw + record.translation.source + record.translation.text) &&
-    ['zh-TW', 'zh-CN', 'ja', 'en', 'ko'].includes(record.translation.target)) &&
+    ['zh-TW', 'zh-CN', 'ja', 'en', 'ko', 'und'].includes(record.translation.target)) &&
     new Set(records.map(record => record.index)).size === records.length;
 }
 
