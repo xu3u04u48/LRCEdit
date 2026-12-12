@@ -1,0 +1,62 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('desktop', {
+  openLyrics: () => ipcRenderer.invoke('lyrics:open'),
+  saveLyrics: request => ipcRenderer.invoke('lyrics:save', request),
+  openAudio: () => ipcRenderer.invoke('audio:open'),
+  translationStatus: () => ipcRenderer.invoke('translation:status'),
+  installTranslation: request => ipcRenderer.invoke('translation:install', request),
+  translateLyrics: request => ipcRenderer.invoke('translation:run', request),
+  cancelTranslation: requestId => ipcRenderer.invoke('translation:cancel', requestId),
+  geminiStatus: () => ipcRenderer.invoke('gemini:status'),
+  startGeminiSong: request => ipcRenderer.invoke('gemini:song', request),
+  alignGeminiSong: request => ipcRenderer.invoke('gemini:song-align', request),
+  stopGeminiSong: id => ipcRenderer.invoke('gemini:song-stop', id),
+  cancelGemini: requestId => ipcRenderer.invoke('gemini:cancel', requestId),
+  geminiHelp: page => ipcRenderer.invoke('gemini:help', page),
+  onGeminiProgress: listener => {
+    const handler = (_event, progress) => listener(progress);
+    ipcRenderer.on('gemini:progress', handler);
+    return () => ipcRenderer.removeListener('gemini:progress', handler);
+  },
+  onTranslationProgress: listener => {
+    const handler = (_event, progress) => listener(progress);
+    ipcRenderer.on('translation:progress', handler);
+    return () => ipcRenderer.removeListener('translation:progress', handler);
+  },
+  recognitionStatus: () => ipcRenderer.invoke('recognition:status'),
+  installRecognition: request => ipcRenderer.invoke('recognition:install', request),
+  alignLyrics: request => ipcRenderer.invoke('recognition:align', request),
+  cancelRecognition: requestId => ipcRenderer.invoke('recognition:cancel', requestId),
+  onRecognitionProgress: listener => {
+    const handler = (_event, progress) => listener(progress);
+    ipcRenderer.on('recognition:progress', handler);
+    return () => ipcRenderer.removeListener('recognition:progress', handler);
+  },
+  openDroppedAudio: file => {
+    try {
+      const filePath = webUtils.getPathForFile(file);
+      if (filePath) return ipcRenderer.invoke('audio:drop', filePath).catch(() => ({
+        ok: false, error: '無法連接桌面音訊拖放介面。請先儲存歌詞，再完整關閉並重新開啟 LRCEdit 後重試。'
+      }));
+    } catch {}
+    return Promise.resolve({ ok: false, error: '無法讀取拖入的檔案，請從檔案總管拖入本機音訊檔案。' });
+  },
+  confirmUnsaved: () => ipcRenderer.invoke('document:confirm'),
+  setDirty: dirty => ipcRenderer.send('document:dirty', dirty),
+  closeWindow: () => ipcRenderer.send('window:close'),
+  ...(process.platform === 'win32' && {
+    controlWindow: action => ipcRenderer.send('window:control', action),
+    onWindowMaximized: listener => {
+      const handler = (_event, value) => listener(value);
+      ipcRenderer.on('window:maximized', handler);
+      ipcRenderer.send('window:control', 'state');
+      return () => ipcRenderer.removeListener('window:maximized', handler);
+    }
+  }),
+  onCloseRequest: listener => {
+    const handler = () => listener();
+    ipcRenderer.on('window:close-request', handler);
+    return () => { ipcRenderer.removeListener('window:close-request', handler); };
+  }
+});

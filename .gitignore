@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+data/
+.npm-cache/
+.diagnostics/
+.env
+.env.*
+*.log
+*.tsbuildinfo
+
