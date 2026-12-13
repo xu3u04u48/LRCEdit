@@ -4,7 +4,7 @@ const { translate } = require('./i18n/locale.cjs');
 
 const escapeHtml = text => String(text).replace(/[&<>]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character]);
 
-async function showStartupProblem({ title, detail }, editor, language) {
+async function showStartupProblem({ title, message }, editor, language) {
   title = translate(language, title);
   const alert = new BrowserWindow({
     title, width: 500, height: 320, frame: false, show: false, resizable: false, maximizable: false,
@@ -33,7 +33,7 @@ body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax
   background: #f5f5f6; color: #20242b; font: 15px/1.5 'Segoe UI', 'Microsoft JhengHei', sans-serif }
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; app-region: drag }
 h1 { margin: 0; font-size: 19px }
-p { margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #596575 }
+p { margin: 0; overflow: auto; overflow-wrap: anywhere; color: #596575 }
 a { app-region: no-drag; text-decoration: none }
 a:focus-visible { outline: 2px solid #007fa8; outline-offset: 2px }
 .close { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 5px; color: #596575; font-size: 19px }
@@ -42,7 +42,7 @@ a:focus-visible { outline: 2px solid #007fa8; outline-offset: 2px }
 .done:hover { background: #006b8e }
 </style>
 <header><h1>${escapeHtml(title)}</h1><a class="close" href="about:blank" aria-label="${escapeHtml(translate(language, '關閉視窗'))}">×</a></header>
-<p>${escapeHtml(detail)}</p>
+<p>${escapeHtml(message)}</p>
 <a class="done" href="about:blank">${escapeHtml(translate(language, '關閉'))}</a></html>`;
   try {
     await alert.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html, 'utf8').toString('base64')}`);

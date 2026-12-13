@@ -21,7 +21,6 @@ export interface DesktopPrompt {
   id: string;
   title: string;
   message: string;
-  detail?: string;
   buttons: string[];
   defaultId: number;
   cancelId: number;
@@ -60,21 +59,26 @@ export interface RecognitionStatus {
 }
 
 export type TranslationMode = 'bilingual' | 'replace';
-export type TranslationModel = 'qwen-4b' | 'qwen-8b' | 'qwen-14b';
+export type TranslationModel = 'qwen-4b' | 'qwen-8b' | 'qwen-14b' | 'gemma-4-12b' | 'qwen4-35b';
 export type TranslationProfile = 'standard' | 'lyrics';
-export interface TranslationSetup { requestId: string; device: RecognitionDevice; model?: TranslationModel; replace?: boolean }
-export interface TranslationRequest extends TranslationSetup { target: string; profile?: TranslationProfile; lines: { id: string; text: string }[] }
+export interface TranslationSetup { requestId: string; device: RecognitionDevice; model?: TranslationModel; replace?: boolean; importWeights?: boolean }
+export interface TranslationRequest extends TranslationSetup {
+  target: string; profile?: TranslationProfile; thinking?: boolean; lines: { id: string; text: string; breakBefore?: boolean }[];
+}
 export interface TranslationLine { id: string; text: string; translation: string }
-export interface TranslationResult { target: string; model: TranslationModel; profile: TranslationProfile; lines: TranslationLine[]; stages?: { draft: TranslationLine[]; polished: TranslationLine[] } }
+export interface TranslationResult { target: string; model: TranslationModel; profile: TranslationProfile; lines: TranslationLine[] }
 export interface TranslationProgress extends RecognitionProgress {
   elapsedMs?: number;
   stageElapsedMs?: number;
   processRunning?: boolean;
   hasOutput?: boolean;
   outputIdleMs?: number;
+  modelLoadMs?: number;
+  ram?: { usedBytes: number; totalBytes: number };
   generation?: {
     active: boolean; tokensPerSecond: number | null; generatedTokens: number;
     averageTokensPerSecond: number | null; totalGeneratedTokens: number; ageMs: number;
+    promptTokensPerSecond?: number | null;
   };
   gpu?: {
     status: 'loading' | 'ok' | 'unavailable' | 'cpu'; ageMs: number;
@@ -83,14 +87,14 @@ export interface TranslationProgress extends RecognitionProgress {
 }
 export interface TranslationStatus {
   folder: string;
-  rulesSupported: boolean;
-  stagesSupported: boolean;
+  wholeSongSupported: boolean;
   liveProgressSupported: boolean;
   sessionSupported: boolean;
   metricsSupported: boolean;
-  models: { id: TranslationModel; label: string; file: string; size: number; installed: boolean; source: string; note?: string }[];
+  models: { id: TranslationModel; label: string; file: string; size: number; installed: boolean; source: string; release: string;
+    engineLabel?: string; thinking: boolean; note?: string; downloadSize?: number }[];
   profiles: { id: TranslationProfile; label: string; description: string }[];
-  engines: { id: RecognitionDevice; label: string; size: number; installed: boolean }[];
+  engineSets: Record<string, { id: RecognitionDevice; label: string; size: number; installed: boolean }[]>;
 }
 
 export interface GeminiStatus { model: string; modelSelectionSupported: boolean; keyConfigured: boolean; singleRequestSupported: boolean; browserKeySupported: boolean; promptSupported: boolean }

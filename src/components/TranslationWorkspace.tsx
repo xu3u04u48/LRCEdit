@@ -5,7 +5,7 @@ import type { TranslationMode } from '../desktop';
 import type { Line } from '../lib/lrc';
 import { parseLine } from '../lib/lrc';
 import { activeTranslation, splitSavedTranslation } from '../lib/gemini';
-import type { TranslationProvider } from './TranslationFrame';
+import type { TranslationProvider, TranslationSource } from './TranslationFrame';
 import { TranslationHost } from './TranslationFrame';
 import { TranslationDialog } from './TranslationDialog';
 import { GeminiDialog } from './GeminiDialog';
@@ -19,17 +19,17 @@ interface Props {
   apply(lines: Line[]): void;
   close(): void;
 }
-type Tab = 'qwen' | 'gemini';
-const providers: Tab[] = ['qwen', 'gemini'];
-const names = { qwen: '本地翻譯', gemini: '線上翻譯' };
+type Tab = TranslationProvider;
+const providers: Tab[] = ['local', 'gemini'];
+const names = { local: '本地翻譯', gemini: '線上翻譯' };
 
 export function TranslationWorkspace({ lines, getRevision, commit, apply, close }: Props) {
-  const [tab, setTab] = useState<Tab>('qwen');
+  const [tab, setTab] = useState<Tab>('local');
   const [target, setTarget] = useState('zh-TW');
   const [mode, setMode] = useState<TranslationMode>('bilingual');
   const [useInlineTranslations, setUseInlineTranslations] = useState(false);
-  const [visited, setVisited] = useState(() => new Set<Tab>(['qwen']));
-  const [busy, setBusy] = useState<Partial<Record<TranslationProvider, boolean>>>({ qwen: true, gemini: false });
+  const [visited, setVisited] = useState(() => new Set<Tab>(['local']));
+  const [busy, setBusy] = useState<Partial<Record<TranslationProvider, boolean>>>({ local: true, gemini: false });
   const handlers = useRef<Partial<Record<TranslationProvider, () => void>>>({});
   const register = useCallback((provider: TranslationProvider, handler: () => void) => {
     handlers.current[provider] = handler;
@@ -50,11 +50,18 @@ export function TranslationWorkspace({ lines, getRevision, commit, apply, close 
     return [converted, count] as const;
   }, [lines]);
   const sourceLines = useInlineTranslations ? separated : lines;
-  const source = useMemo(() => sourceLines.flatMap(line => {
-    const parsed = parseLine(line.raw);
-    return parsed.kind !== 'meta' && parsed.text.trim()
-      ? [{ id: line.id, text: parsed.text, time: parsed.stamps.map(stamp => stamp.raw).join(' ') }] : [];
-  }), [sourceLines]);
+  const source = useMemo(() => {
+    const rows: TranslationSource[] = [];
+    let breakBefore = false;
+    for (const line of sourceLines) {
+      const parsed = parseLine(line.raw);
+      if (parsed.kind === 'meta') continue;
+      if (!parsed.text.trim()) { breakBefore = rows.length > 0; continue; }
+      rows.push({ id: line.id, text: parsed.text, time: parsed.stamps.map(stamp => stamp.raw).join(' '), ...(breakBefore ? { breakBefore } : {}) });
+      breakBefore = false;
+    }
+    return rows;
+  }, [sourceLines]);
   const hasOldTranslation = useMemo(() => sourceLines.some(line => activeTranslation(line)?.source.trim()), [sourceLines]);
   const locked = Object.values(busy).some(Boolean);
   const choose = (next: Tab) => {
@@ -69,13 +76,12 @@ export function TranslationWorkspace({ lines, getRevision, commit, apply, close 
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     if (locked) return;
-    const next = event.key === 'Home' ? 'qwen' : event.key === 'End' ? 'gemini' : tab === 'qwen' ? 'gemini' : 'qwen';
+    const next = event.key === 'Home' ? 'local' : event.key === 'End' ? 'gemini' : tab === 'local' ? 'gemini' : 'local';
     choose(next);
     document.getElementById(`translation-tab-${next}`)?.focus();
   };
   return <TranslationHost.Provider value={host}>
-    <Modal className="translation-modal" title={t('AI翻譯')} description={t('保留原時間軸，校對譯文後再套用。')}
-      onClose={() => (handlers.current[tab] ?? close)()}>
+    <Modal className="translation-modal" title={t('AI翻譯')} onClose={() => (handlers.current[tab] ?? close)()}>
       <div className="translation-navigation">
         <div className="translation-tabs" role="tablist" aria-label={t('翻譯方式')}>
           {providers.map(provider => <Button key={provider} id={`translation-tab-${provider}`} role="tab"
@@ -98,7 +104,7 @@ export function TranslationWorkspace({ lines, getRevision, commit, apply, close 
           {t('將 {0} 行的行尾括號內容視為舊譯文', inlineCount)}
         </label>}
       </div>
-      <div className="translation-tab-panel" id="translation-panel-qwen" role="tabpanel" aria-labelledby="translation-tab-qwen" hidden={tab !== 'qwen'}>
+      <div className="translation-tab-panel" id="translation-panel-local" role="tabpanel" aria-labelledby="translation-tab-local" hidden={tab !== 'local'}>
         <TranslationDialog lines={sourceLines} source={source} target={target} mode={mode}
           hasOldTranslation={hasOldTranslation} apply={apply} close={close} />
       </div>

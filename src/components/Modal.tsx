@@ -1,4 +1,4 @@
-import { desktopText, t } from '../i18n';
+import { t } from '../i18n';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DesktopPrompt } from '../desktop';
@@ -33,10 +33,13 @@ export function Modal({ title, description, className, role, children, onClose }
     <dialog ref={dialog} className={`modal${className ? ` ${className}` : ''}`} role={role} aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined} onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="modal-heading">
-        <div><h2 id={titleId}>{title}</h2>{description && <p id={descriptionId}>{description}</p>}</div>
+        <h2 id={titleId}>{title}</h2>
         <WindowCloseButton onClick={onClose} />
       </div>
-      {children}
+      <div className="modal-body">
+        {description && <p id={descriptionId} className="modal-description">{description}</p>}
+        {children}
+      </div>
     </dialog>
   );
 }
@@ -58,12 +61,11 @@ export function DesktopPromptModal({ prompt, answer }: { prompt: DesktopPrompt; 
   const valid = !hasFilename || Boolean(filename.trim());
 
   return <Modal className="desktop-prompt" role={hasFilename ? undefined : 'alertdialog'} title={t(prompt.title)}
-    description={desktopText(prompt.message)} onClose={() => answer(prompt.cancelId)}>
+    description={prompt.message} onClose={() => answer(prompt.cancelId)}>
     <form onSubmit={event => {
       event.preventDefault();
       if (hasFilename && valid) answer(prompt.defaultId, filename);
     }}>
-      {prompt.detail && <p className="desktop-prompt-detail">{hasFilename ? prompt.detail : desktopText(prompt.detail)}</p>}
       {hasFilename && <>
         <label className="field-label" htmlFor={filenameId}>{t('檔名')}</label>
         <input className="prompt-filename" id={filenameId} value={filename} maxLength={255} data-modal-default

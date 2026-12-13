@@ -58,7 +58,7 @@ LRCraft 原名 LRCEdit。v0.1.14 重發版的更新器優先查詢 `xu3u04u48/LR
 
 | 方式 | 運作方式 |
 | --- | --- |
-| 本地翻譯 | Qwen3 4B／8B／14B，支援 CPU 或 NVIDIA GPU，可選「忠實翻譯」或「歌詞潤飾＋原文校對」。下載模型與引擎後可離線使用。 [本地翻譯說明](docs/AI_TRANSLATION.md) |
+| 本地翻譯 | 提供 Qwen3 4B／8B／14B、Gemma 4 12B 和 Qwen4 35B A3B，可選「忠實翻譯」或「歌詞潤飾」。下載模型與引擎後可離線使用。Qwen4 使用 NVIDIA GPU 與 Atomic Engine CUDA 13。 [本地翻譯更新說明](docs/releases/v0.1.16.md) |
 | 線上翻譯 | 自備 Google AI Studio Free Tier 專案的 Gemini API Key。每輪一次送出整首原文並取得逐行譯文，音訊與時間戳留在本機。可用模型和免費額度以 AI Studio 顯示為準。 [Gemini 翻譯說明](docs/GEMINI_TRANSLATION.md) |
 
 選「原文 (譯文)」會輸出同一行的雙語歌詞，例如 `[00:12.40]風が吹く (風吹過)`。有舊譯文時，預覽後按「取代舊譯文」即可替換，原文與時間戳會保留。也可以選「以譯文取代原文」輸出單語歌詞。

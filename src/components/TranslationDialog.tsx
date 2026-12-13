@@ -7,7 +7,7 @@ import { exportGemini, geminiRecords } from '../lib/gemini';
 import { translationLines } from '../lib/translation';
 import { TranslationFrame, TranslationProgressCard, translationDuration as duration } from './TranslationFrame';
 import type { TranslationSource } from './TranslationFrame';
-import { SelectField } from './UiControls';
+import { Button, SelectField } from './UiControls';
 import { DeviceSelect, megabytes, ModelSelect, ModelSetup } from './ModelControls';
 
 interface Props {
@@ -15,10 +15,9 @@ interface Props {
   apply(lines: Line[]): void;
   close(): void;
 }
-const modelIds: TranslationModel[] = ['qwen-4b', 'qwen-8b', 'qwen-14b'];
 const phaseLabels: Record<string, string> = {
   prepare: '準備中', download: '下載資產', verify: '校驗資產', extract: '安裝引擎', load: '載入模型',
-  translate: '初譯', polish: '歌詞潤飾', review: '原文校對', done: '完成', cancel: '已取消', error: '作業失敗'
+  translate: '翻譯', done: '完成', cancel: '已取消', error: '作業失敗'
 };
 
 function TranslationMetrics({ progress, working, updateAge }: { progress: TranslationProgress; working: boolean; updateAge: number }) {
@@ -38,7 +37,10 @@ function TranslationMetrics({ progress, working, updateAge }: { progress: Transl
       <div className="translation-generation">
         <span>{working ? generation?.active ? t('本次生成速度') : t('最近生成速度') : t('平均生成速度')}</span>
         <strong className="translation-metric-value">{speedStale ? t('等待新讀值') : rate(speed)}</strong>
+        {generation?.promptTokensPerSecond != null && <span>{t('提示詞處理速度')} · {rate(generation.promptTokensPerSecond)}</span>}
         {generation && <span>{t('已生成')} {generation.totalGeneratedTokens.toLocaleString('en-US')} tokens</span>}
+        {progress.modelLoadMs != null && <span>{t('模型載入時間')} · {duration(progress.modelLoadMs)}</span>}
+        {progress.ram && <span>{t('系統記憶體')} · {(progress.ram.usedBytes / 1024 ** 3).toFixed(1)} / {(progress.ram.totalBytes / 1024 ** 3).toFixed(1)} GiB</span>}
         {working && generation?.averageTokensPerSecond !== null && generation?.averageTokensPerSecond !== undefined &&
           <span>{t('作業平均')} {rate(generation.averageTokensPerSecond)}</span>}
         {working && (speedStale ? <span>{t('上次')} {rate(speed)} · {duration(generationAge)} {t('前')}</span>
@@ -62,12 +64,12 @@ function TranslationMetrics({ progress, working, updateAge }: { progress: Transl
 
 export function TranslationDialog({ lines, source, target, mode, hasOldTranslation, apply, close }: Props) {
   const [status, setStatus] = useState<TranslationStatus | null>(null);
-  const [device, setDevice] = useState<RecognitionDevice>('gpu');
+  const [preferredDevice, setDevice] = useState<RecognitionDevice>('gpu');
   const [model, setModel] = useState<TranslationModel>('qwen-4b');
   const [profile, setProfile] = useState<TranslationProfile>('lyrics');
+  const [thinking, setThinking] = useState(false);
   const [savedResult, setResult] = useState<{ source: Line[]; value: TranslationResult } | null>(null);
   const result = savedResult?.source === lines && savedResult.value.target === target ? savedResult.value : null;
-  const [stage, setStage] = useState<'final' | 'draft' | 'polished'>('final');
   const [progress, setProgress] = useState<TranslationProgress | null>(null);
   const [working, setWorking] = useState(false);
   const [clock, setClock] = useState(0);
@@ -78,25 +80,19 @@ export function TranslationDialog({ lines, source, target, mode, hasOldTranslati
   const closing = useRef(false);
   const startedAt = useRef<number | null>(null);
   const receivedAt = useRef(0);
-  const previewLines = stage === 'final' ? result?.lines : result?.stages?.[stage];
+  const previewLines = result?.lines;
   const preview = useMemo(() => previewLines ? translationLines(lines, previewLines, mode, target) : [], [lines, previewLines, mode, target]);
   const previewText = useMemo(() => exportGemini(preview), [preview]);
-  const stageLabel = stage === 'draft' ? t('初譯') : stage === 'polished' ? t('潤飾') : t('最終結果');
-  const stageChanges = useMemo(() => {
-    if (!result?.stages) return null;
-    const changes = (before: TranslationLine[], after: TranslationLine[]) => {
-      const previous = new Map(before.map(line => [line.id, line.translation]));
-      return after.filter(line => previous.get(line.id) !== line.translation).length;
-    };
-    return { polish: changes(result.stages.draft, result.stages.polished), review: changes(result.stages.polished, result.lines) };
-  }, [result]);
   const changed = Boolean(result && (previewText !== exportGemini(lines) ||
     JSON.stringify(geminiRecords(preview)) !== JSON.stringify(geminiRecords(lines))));
-  const engine = status?.engines.find(item => item.id === device);
   const selectedModel = status?.models.find(item => item.id === model);
+  const engines = selectedModel ? status?.engineSets[selectedModel.release] : undefined;
+  const device = engines?.some(item => item.id === preferredDevice) ? preferredDevice : engines?.[0]?.id ?? preferredDevice;
+  const engine = engines?.find(item => item.id === device);
   const selectedProfile = status?.profiles.find(item => item.id === profile);
   const installed = Boolean(selectedModel?.installed && engine?.installed);
-  const downloadSize = (selectedModel?.installed ? 0 : selectedModel?.size || 0) + (engine?.installed ? 0 : engine?.size || 0);
+  const downloadSize = (selectedModel?.downloadSize ?? (selectedModel?.installed ? 0 : selectedModel?.size ?? 0)) +
+    (engine?.installed ? 0 : engine?.size ?? 0);
   const elapsedMs = startedAt.current === null ? 0 : Math.max(0, clock - startedAt.current);
   const updateAge = Math.max(0, clock - receivedAt.current);
   const stageElapsedMs = progress?.stageElapsedMs === undefined ? null : progress.stageElapsedMs + (working ? updateAge : 0);
@@ -135,8 +131,8 @@ export function TranslationDialog({ lines, source, target, mode, hasOldTranslati
     void window.desktop.translationStatus().then(response => {
       if (!mounted.current) return;
       if (response.ok) {
-        if (response.value.rulesSupported !== false || !response.value.stagesSupported || !response.value.liveProgressSupported || !response.value.sessionSupported || !response.value.metricsSupported ||
-            !Array.isArray(response.value.models) || !modelIds.every(id => response.value.models.some(item => item.id === id)) ||
+        if (!response.value.wholeSongSupported || !response.value.liveProgressSupported || !response.value.sessionSupported || !response.value.metricsSupported ||
+            !Array.isArray(response.value.models) || !response.value.models.length || !response.value.engineSets ||
             !Array.isArray(response.value.profiles) || !response.value.profiles.length) {
           setError(t('翻譯桌面介面尚未更新，請先儲存並完整重開程式。'));
           return;
@@ -168,7 +164,7 @@ export function TranslationDialog({ lines, source, target, mode, hasOldTranslati
     }
   };
 
-  const perform = async (install: boolean, replace = false) => {
+  const perform = async (action: 'install' | 'import' | 'translate', replace = false) => {
     if (jobId.current) return;
     const requestId = crypto.randomUUID();
     jobId.current = requestId;
@@ -179,17 +175,19 @@ export function TranslationDialog({ lines, source, target, mode, hasOldTranslati
     setCanceling(false);
     setError('');
     setResult(null);
-    setStage('final');
-    setProgress({ requestId, stage: 'prepare', message: install ? t('正在準備下載翻譯模型') : t('正在準備歌詞翻譯'), percent: null });
+    const message = action === 'import' ? t('選擇 Qwen4 權重資料夾') :
+      action === 'install' ? t('正在準備下載翻譯模型') : t('正在準備歌詞翻譯');
+    setProgress({ requestId, stage: 'prepare', message, percent: null });
     try {
-      if (install) {
-        const response = await window.desktop.installTranslation({ requestId, device, model, replace });
+      if (action !== 'translate') {
+        const response = await window.desktop.installTranslation({ requestId, device, model, replace, importWeights: action === 'import' });
         if (!mounted.current) return;
         if (!response.ok) throw new Error(response.error);
         setStatus(response.value);
+        if (action === 'import' && !response.value.models.find(item => item.id === model)?.installed) setProgress(null);
       } else {
-        const response = await window.desktop.translateLyrics({ requestId, device, model, profile, target,
-          lines: source.map(({ id, text }) => ({ id, text })) });
+        const response = await window.desktop.translateLyrics({ requestId, device, model, profile, target, thinking,
+          lines: source.map(({ id, text, breakBefore }) => ({ id, text, breakBefore })) });
         if (!mounted.current) return;
         if (!response.ok) throw new Error(response.error);
         const value = response.value;
@@ -198,8 +196,9 @@ export function TranslationDialog({ lines, source, target, mode, hasOldTranslati
               !originals.has(line.id) || originals.get(line.id) !== line.text || typeof line.translation !== 'string' ||
               !line.translation.trim() || Array.from(line.translation).length > 2000 || /[\r\n\0]/.test(line.translation) ||
               /^\s*\[(?:\d+:|[a-zA-Z][\w-]*:)/.test(line.translation)) && new Set(items.map(line => line.id)).size === source.length;
-        if (!value || value.target !== target || value.model !== model || value.profile !== profile || !validLines(value.lines) ||
-            (value.stages && (!validLines(value.stages.draft) || !validLines(value.stages.polished)))) throw new Error(t('翻譯結果與原歌詞不符，未套用任何內容。'));
+        if (!value || value.target !== target || value.model !== model || value.profile !== profile || !validLines(value.lines)) {
+          throw new Error(t('翻譯結果與原歌詞不符，未套用任何內容。'));
+        }
         setResult({ source: lines, value });
       }
     } catch (cause) {
@@ -227,22 +226,28 @@ export function TranslationDialog({ lines, source, target, mode, hasOldTranslati
   const settings = <>
       <fieldset className="recognition-options" disabled={working || !status}>
         <ModelSelect label={t('翻譯模型')} labelClassName="translation-wide" value={model}
-          options={status?.models.filter(item => modelIds.includes(item.id))} fallback={{ id: 'qwen-4b', label: 'Qwen3 4B Instruct · Q4_K_M' }}
-          onChange={value => { setModel(value as TranslationModel); setResult(null); setProgress(null); }} />
-        <DeviceSelect labelClassName="translation-wide" value={device} options={status?.engines} fallback="NVIDIA GPU · CUDA 12.4"
+          options={status?.models} fallback={{ id: 'qwen-4b', label: 'Qwen3 4B Instruct · Q4_K_M' }}
+          onChange={value => { setModel(value as TranslationModel); setThinking(false); setResult(null); setProgress(null); }} />
+        <DeviceSelect labelClassName="translation-wide" value={device} options={engines} fallback="NVIDIA GPU · CUDA 12.4"
           onChange={value => { setDevice(value); setResult(null); setProgress(null); }} />
         <SelectField label={t('翻譯流程')} labelClassName="translation-wide" value={profile}
           onChange={event => { setProfile(event.target.value as TranslationProfile); setResult(null); setProgress(null); }}>
-          {(status?.profiles || [{ id: 'lyrics', label: '歌詞潤飾＋原文校對' }]).map(item => <option value={item.id} key={item.id}>{t(item.label)}</option>)}
+          {(status?.profiles || [{ id: 'lyrics', label: '歌詞潤飾' }]).map(item => <option value={item.id} key={item.id}>{t(item.label)}</option>)}
         </SelectField>
+        {selectedModel?.thinking && <label className="advance-label translation-wide">
+          <input type="checkbox" checked={thinking} onChange={event => { setThinking(event.target.checked); setResult(null); setProgress(null); }} />
+          {t('思考模式')}
+        </label>}
       </fieldset>
       {selectedProfile && <p className="dialog-note recognition-mode-note">{t(selectedProfile.description)}</p>}
       {device === 'gpu' && selectedModel?.note && <p className="dialog-note recognition-mode-note">{t(selectedModel.note)}</p>}
       {status && <ModelSetup working={working} installed={installed} size={(selectedModel?.size || 0) + (engine?.size || 0)}
-        title={installed ? t('翻譯模型與引擎已就緒') : t('需下載約 {0} MB', megabytes(downloadSize))} onClick={() => void perform(true, installed)}>
+        title={installed ? t('翻譯模型與引擎已就緒') : t('需下載約 {0} MB', megabytes(downloadSize))} onClick={() => void perform('install', installed)}>
         <p>{selectedModel?.label} {t('· 權重')} {megabytes(selectedModel?.size || 0)} MB</p>
-        <p>{t('模型來源：')}{selectedModel?.source}{t('；引擎：llama.cpp。安裝後可離線使用。')}</p>
+        <p>{t('模型來源：')}{selectedModel?.source} · {selectedModel?.engineLabel ?? `llama.cpp ${selectedModel?.release}`}</p>
       </ModelSetup>}
+      {model === 'qwen4-35b' && status && !selectedModel?.installed &&
+        <Button variant="secondary" disabled={working} onClick={() => void perform('import')}>{t('匯入 Qwen4 權重')}</Button>}
   </>;
   const progressCard = progress && (!savedResult || result) && <TranslationProgressCard
     title={canceling ? t('取消中') : t(phaseLabels[progress.stage] || progress.stage)} elapsed={elapsedMs}
@@ -251,18 +256,12 @@ export function TranslationDialog({ lines, source, target, mode, hasOldTranslati
       <span>{activityMessage}</span>{stageElapsedMs !== null && progress.stage !== 'done' && <span className="translation-elapsed">{t('本階段')} {duration(stageElapsedMs)}</span>}</div>}
     <TranslationMetrics progress={progress} working={working} updateAge={updateAge} />
   </TranslationProgressCard>;
-  const details = result?.stages && <>
-    <SelectField label={t('預覽版本')} labelClassName="translation-stage" value={stage} onChange={event => setStage(event.target.value as typeof stage)}>
-      <option value="final">{t('最終校對結果')}</option><option value="draft">{t('初譯')}</option><option value="polished">{t('潤飾結果')}</option>
-    </SelectField>
-    {stageChanges && <p className="dialog-note">{t('潤飾調整')} {stageChanges.polish} {t('行，校對調整')} {stageChanges.review} {t('行。')}</p>}
-  </>;
   const discard = () => { setResult(null); setProgress(null); };
 
-  return <TranslationFrame provider="qwen" source={source} service={t('本機離線翻譯')} settings={settings} progress={progressCard} error={error}
-    preview={result ? { count: result.lines.length, text: previewText, details, note: t('將套用目前預覽的「{0}」。', stageLabel) } : undefined}
+  return <TranslationFrame provider="local" source={source} service={t('本機離線翻譯')} settings={settings} progress={progressCard} error={error}
+    preview={result ? { count: result.lines.length, lines: preview, note: '' } : undefined}
     mode={mode} hasOldTranslation={hasOldTranslation} busy={working || (!status && !error)} working={working} canceling={canceling}
-    canTranslate={installed && source.length > 0} canApply={changed} repeat={false}
-    onClose={() => working ? void cancel(true) : close()} onCancel={() => void cancel()} onTranslate={() => void perform(false)}
+    canTranslate={installed && source.length > 0} canApply={changed}
+    onClose={() => working ? void cancel(true) : close()} onCancel={() => void cancel()} onTranslate={() => void perform('translate')}
     onDiscard={discard} onApply={() => apply(preview)} />;
 }

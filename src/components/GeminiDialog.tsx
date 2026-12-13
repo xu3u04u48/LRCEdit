@@ -5,7 +5,7 @@ import models from '../../electron/gemini-models.json';
 import type { Line } from '../lib/lrc';
 import { removeBlankLines } from '../lib/lrc';
 import type { GeminiPreview } from '../lib/gemini';
-import { applyGeminiPreview, captureGemini, exportGemini } from '../lib/gemini';
+import { applyGeminiPreview, captureGemini } from '../lib/gemini';
 import { readGeminiKey, writeGeminiKey } from '../lib/gemini-key';
 import { defaultGeminiPrompt, readGeminiPrompt, writeGeminiPrompt } from '../lib/gemini-prompt';
 import { TranslationFrame, TranslationProgressCard } from './TranslationFrame';
@@ -226,8 +226,8 @@ export function GeminiDialog({ lines, source, target, mode, hasOldTranslation, g
 
   return <TranslationFrame provider="gemini" source={source} service={t('{0} · 線上翻譯', models.find(item => item.id === model)?.label)}
     settings={settings} progress={progressCard} error={error}
-    preview={preview ? { count: preview.results.length, text: exportGemini(previewLines), stale: previewStale, note: t('套用時去除無時間戳的空行。') } : undefined}
+    preview={preview ? { count: preview.results.length, lines: previewLines, stale: previewStale, note: t('套用時去除無時間戳的空行。') } : undefined}
     mode={mode} hasOldTranslation={hasOldTranslation} busy={working || (!status && !error)} working={working} canceling={canceling}
-    canTranslate={enabled} canApply={!previewStale} repeat={attempted}
+    canTranslate={enabled} canApply={!previewStale}
     onClose={() => cancel(true)} onCancel={() => cancel()} onTranslate={() => void perform()} onDiscard={clearResult} onApply={applyPreview} />;
 }

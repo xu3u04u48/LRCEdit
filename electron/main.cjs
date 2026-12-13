@@ -33,7 +33,7 @@ try {
   app.setName('LRCraft');
   if (app.isPackaged && process.platform === 'win32') app.setAppUserModelId('com.lrceditor.desktop');
 } catch (error) {
-  startupProblem = { title: '無法開啟 LRCraft 本機資料', detail: `請確認既有資料夾可存取後再重開程式\n${error.message}` };
+  startupProblem = { title: '無法開啟 LRCraft 本機資料', message: `請確認既有資料夾可存取後再重開程式\n${error.message}` };
   try {
     const temporaryProfile = mkdtempSync(path.join(app.getPath('temp'), 'lrcraft-startup-'));
     app.once('quit', () => { try { rmSync(temporaryProfile, { recursive: true, force: true }); } catch {} });
@@ -51,7 +51,7 @@ let document = null;
 let audio = null;
 let dirty = false;
 let closing = false;
-let operation = false;
+let operation = null;
 let pendingPrompt;
 const uiText = (message, ...values) => translate(uiLanguage, message, ...values);
 const recognition = createRecognition(progress => {
@@ -110,7 +110,7 @@ async function chooseSaveTarget(defaultPath, suggested) {
   let error;
   while (true) {
     const reply = await showPrompt({
-      title: '儲存歌詞', message: '支援 .lrc 和 .txt，未輸入副檔名時會使用 .lrc。', detail: folder,
+      title: '儲存歌詞', message: `${uiText('支援 .lrc 和 .txt，未輸入副檔名時會使用 .lrc。')}\n${folder}`,
       filename, error, buttons: ['取消', '儲存'], defaultId: 1, cancelId: 0
     });
     if (reply.index !== 1) return null;
@@ -148,6 +148,11 @@ const fileErrors = {
   ENOTDIR: '選取的路徑不是有效的資料夾。',
   EISDIR: '選取的位置是資料夾，請選擇歌詞檔案。'
 };
+const busyErrors = {
+  translation: '已有 AI 翻譯作業進行中。',
+  gemini: '已有 AI 翻譯作業進行中。',
+  recognition: '已有 AI 作業進行中。'
+};
 
 function trusted(event) {
   return window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame &&
@@ -157,14 +162,14 @@ function trusted(event) {
 function handle(channel, callback, exclusive = true) {
   ipcMain.handle(channel, async (event, request) => {
     if (!trusted(event)) return { ok: false, error: '無法確認請求來源。' };
-    if (exclusive && operation) return { ok: false, error: '請先完成目前的檔案操作。' };
-    if (exclusive) operation = true;
+    if (exclusive && operation) return { ok: false, error: busyErrors[operation] ?? '請先完成目前的檔案操作。' };
+    if (exclusive) operation = channel.split(':', 1)[0];
     try {
       return { ok: true, value: await callback(request) };
     } catch (error) {
       return { ok: false, error: fileErrors[error?.code] || (error instanceof Error ? error.message : '檔案操作失敗。') };
     } finally {
-      if (exclusive) operation = false;
+      if (exclusive) operation = null;
     }
   });
 }
@@ -178,9 +183,10 @@ handle('draft:recover', async () => {
   if (!candidate) return null;
   const { text, format, translations, timingReviews, source, audioPath } = candidate.value;
   const { index: response } = await showPrompt({
-    title: '復原本機草稿', message: '發現未儲存的歌詞草稿。',
-    detail: uiText('{0} · {1}\n復原會載入編輯器，按「儲存」才會寫入歌詞檔。',
-      source ? path.basename(source.path) : uiText('未命名.lrc'), candidate.modifiedAt.toLocaleString(uiLanguage)),
+    title: '復原本機草稿',
+    message: [uiText('發現未儲存的歌詞草稿。'),
+      uiText('{0} · {1}\n復原會載入編輯器，按「儲存」才會寫入歌詞檔。',
+        source ? path.basename(source.path) : uiText('未命名.lrc'), candidate.modifiedAt.toLocaleString(uiLanguage))].join(' '),
     buttons: ['復原草稿', '稍後處理', '捨棄草稿'], defaultId: 0, cancelId: 1, dangerId: 2
   });
   if (response === 1) return null;
@@ -211,7 +217,7 @@ handle('draft:write', request => {
   return drafts.write({ text, format: { encoding: format.encoding, bom: format.bom }, translations, timingReviews, source, audioPath });
 }, false);
 
-handle('recognition:status', () => recognition.status());
+handle('recognition:status', () => recognition.status(), false);
 handle('app:set-ui-language', async value => {
   if (!locales.includes(value)) throw new Error('不支援此介面語言。');
   if (value === uiLanguage) return;
@@ -227,16 +233,22 @@ handle('app:check-update', automatic => updates.check(automatic === true), false
 handle('app:download-update', () => updates.download(), false);
 handle('app:install-update', () => updates.install());
 handle('app:open-releases', () => shell.openExternal(updates.releasesUrl()), false);
-handle('translation:status', () => translation.status());
-handle('translation:install', request => translation.install(request));
+handle('translation:status', () => translation.status(), false);
+handle('translation:install', async request => {
+  if (request?.importWeights !== true) return translation.install(request);
+  if (request.model !== 'qwen4-35b') throw new Error('目前僅支援匯入 Qwen4 權重。');
+  const selection = await dialog.showOpenDialog(window, { properties: ['openDirectory'] });
+  return selection.canceled || !selection.filePaths[0] ? translation.status() :
+    translation.importWeights(request, selection.filePaths[0]);
+});
 handle('translation:run', request => translation.translate(request));
-handle('gemini:status', () => ({ ...geminiFor().status(), modelSelectionSupported: true }));
+handle('gemini:status', () => ({ ...geminiFor().status(), modelSelectionSupported: true }), false);
 handle('gemini:song-translate', request => geminiFor(request?.model).translateSong(request));
 handle('gemini:help', page => {
   const links = { apikey: 'https://aistudio.google.com/apikey', projects: 'https://aistudio.google.com/projects' };
   if (typeof page !== 'string' || !Object.hasOwn(links, page)) throw new Error('無效的說明頁面。');
   return shell.openExternal(links[page]);
-});
+}, false);
 ipcMain.handle('gemini:cancel', (event, requestId) => {
   if (!trusted(event) || typeof requestId !== 'string') return { ok: false, error: '無法確認 Gemini 取消請求。' };
   return { ok: true, value: [...geminis.values()].some(instance => instance.cancel(requestId)) };
@@ -302,8 +314,8 @@ handle('lyrics:save', async request => {
   if (timingReviews.length) {
     const { index: response } = await showPrompt({
       title: '時間軸尚未校對',
-      message: `仍有 ${timingReviews.length} 行紅色時間軸待校對`,
-      detail: '你可以取消儲存並回到歌詞區校對，或保留紅色標記繼續儲存',
+      message: [uiText('仍有 {0} 行紅色時間軸待校對', timingReviews.length),
+        uiText('你可以取消儲存並回到歌詞區校對，或保留紅色標記繼續儲存')].join(' '),
       buttons: ['取消', '繼續儲存'], defaultId: 0, cancelId: 0
     });
     if (response !== 1) return null;
@@ -335,8 +347,8 @@ handle('lyrics:save', async request => {
   if (changed || destination) {
     const { index } = await showPrompt({
       title: changed ? '原始檔案已變更' : '同名檔案已存在',
-      message: changed ? '此歌詞檔已被其他程式修改或移除。' : `要覆寫「${path.basename(target)}」嗎？`,
-      detail: '覆寫會以目前編輯內容取代磁碟上的版本。選擇取消可保留內容並改用另存新檔。',
+      message: [changed ? uiText('此歌詞檔已被其他程式修改或移除。') : uiText('要覆寫「{0}」嗎？', path.basename(target)),
+        uiText('覆寫會以目前編輯內容取代磁碟上的版本。選擇取消可保留內容並改用另存新檔。')].join(' '),
       buttons: ['取消', '覆寫檔案'], defaultId: 0, cancelId: 0, dangerId: 1
     });
     if (index !== 1) return null;
@@ -367,7 +379,7 @@ async function loadAudio(filePath, selection) {
     const extensions = selection.dropped ? ['lrc', ...audioExtensions] : audioExtensions;
     const formats = extensions.map(extension => extension.toUpperCase()).join(', ');
     await showPrompt({
-      title: '不支援的格式', message, detail: formats,
+      title: '不支援的格式', message: `${uiText(message)} ${formats}`,
       buttons: ['關閉'], defaultId: 0, cancelId: 0
     });
     return null;
@@ -379,8 +391,8 @@ async function loadAudio(filePath, selection) {
     if (stem(filePath) !== stem(document.path)) {
       const { index } = await showPrompt({
         title: '音訊與歌詞檔名不一致',
-        message: uiText('歌詞「{0}」和音訊「{1}」的檔名不同。', path.basename(document.path), path.basename(filePath)),
-        detail: '請確認這段音訊對應目前開啟的歌詞。',
+        message: [uiText('歌詞「{0}」和音訊「{1}」的檔名不同。', path.basename(document.path), path.basename(filePath)),
+          uiText('請確認這段音訊對應目前開啟的歌詞。')].join(' '),
         buttons: ['取消', '繼續載入'], defaultId: 0, cancelId: 0
       });
       if (index !== 1) return null;
@@ -400,12 +412,14 @@ handle('audio:open', async documentId => {
 handle('audio:drop', request => loadAudio(request?.filePath, { documentId: request?.documentId, dropped: true }));
 
 handle('document:confirm', async keepDraft => {
-  const choices = keepDraft === true ? ['save', 'keep', 'discard', 'cancel'] : ['save', 'discard', 'cancel'];
+  const canKeepDraft = keepDraft === true;
+  const choices = canKeepDraft ? ['save', 'keep', 'discard', 'cancel'] : ['save', 'discard', 'cancel'];
   const labels = { save: '儲存', keep: '保留草稿', discard: '不儲存', cancel: '取消' };
   const { index: response } = await showPrompt({
-    title: '尚有未儲存的變更', message: '要先儲存目前的歌詞與音訊位置嗎？',
-    detail: keepDraft === true ? '可保留本機草稿，下次開啟時選擇復原。選擇不儲存會捨棄目前的變更。' :
-      '選擇不儲存並離開目前文件會捨棄尚未寫入檔案的歌詞或音訊位置變更。',
+    title: '尚有未儲存的變更',
+    message: [uiText('要先儲存目前的歌詞與音訊位置嗎？'),
+      uiText(canKeepDraft ? '可保留本機草稿，下次開啟時選擇復原。選擇不儲存會捨棄目前的變更。' :
+        '選擇不儲存並離開目前文件會捨棄尚未寫入檔案的歌詞或音訊位置變更。')].join(' '),
     buttons: choices.map(choice => labels[choice]), defaultId: 0, cancelId: choices.length - 1, dangerId: choices.indexOf('discard')
   });
   return choices[response];
@@ -503,7 +517,7 @@ app.whenReady().then(async () => {
       await createWindow();
       return;
     } catch (error) {
-      startupProblem = { title: '無法啟動 LRCraft', detail: uiText('{0}\n請確認已安裝依賴並執行 npm run build。', error.message) };
+      startupProblem = { title: '無法啟動 LRCraft', message: uiText('{0}\n請確認已安裝依賴並執行 npm run build。', error.message) };
     }
   }
   await showStartupProblem(startupProblem, window, uiLanguage);

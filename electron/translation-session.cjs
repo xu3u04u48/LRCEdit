@@ -44,7 +44,8 @@ async function availablePort() {
   });
 }
 
-async function startSession({ command, model, gpuLayers, threads, batchThreads, flashAttention, directory, signal, onActivity, onMetrics }) {
+async function startSession({ command, model, gpuLayers, threads, batchThreads, flashAttention, contextSize = 16384,
+  reasoningBudget, directory, signal, onActivity = () => {}, onMetrics }) {
   signal.throwIfAborted();
   const port = await availablePort();
   signal.throwIfAborted();
@@ -75,10 +76,10 @@ async function startSession({ command, model, gpuLayers, threads, batchThreads, 
   };
   const child = spawn(command, ['-m', model, '--host', '127.0.0.1', '--port', String(port), '--alias', alias,
     '--api-key-file', keyFile, '--no-webui', '--no-slots', '--offline', '--no-warmup', '--no-context-shift',
-    '-c', '16384', '-np', '1', '--cache-ram', '0', '--timeout', '7200',
-    '--temp', '0.7', '--top-p', '0.8', '--top-k', '20', '--min-p', '0', '--seed', '1', '--repeat-penalty', '1',
+    '-c', String(contextSize), '-np', '1', '--cache-ram', '0', '--timeout', '7200',
     '-ngl', String(gpuLayers), '-t', String(threads),
     ...(batchThreads ? ['-tb', String(batchThreads)] : []),
+    ...(reasoningBudget === undefined ? [] : ['--reasoning-budget', String(reasoningBudget)]),
     ...(flashAttention ? ['-fa', flashAttention] : [])], {
     windowsHide: true, shell: false, cwd: directory, env: { ...process.env, LLAMA_OFFLINE: '1', LLAMA_API_KEY: '' }
   });
@@ -221,57 +222,89 @@ async function startSession({ command, model, gpuLayers, threads, batchThreads, 
       }
       await delay(500, undefined, { signal: requestSignal });
     }
+    async function generate(endpoint, payload, decode) {
+      if (failure) throw failure;
+      requestSignal.throwIfAborted();
+      activity.hasOutput = false;
+      activity.lastOutputAt = performance.now();
+      let timings = null;
+      const metrics = active => {
+        if (!onMetrics) return;
+        const generatedTokens = timings?.predicted_n || 0;
+        const generationMs = timings?.predicted_ms || 0;
+        const elapsed = totalGenerationMs + generationMs;
+        onMetrics({ active, tokensPerSecond: timings?.predicted_per_second ?? null, generatedTokens,
+          averageTokensPerSecond: elapsed > 0 ? (totalTokens + generatedTokens) * 1000 / elapsed : null,
+          totalGeneratedTokens: totalTokens + generatedTokens,
+          promptTokens: timings?.prompt_n ?? null, promptMs: timings?.prompt_ms ?? null,
+          promptTokensPerSecond: timings?.prompt_per_second ?? null, generationMs: elapsed || null });
+      };
+      metrics(true);
+      onActivity(activity);
+      let output = '';
+      let size = 0;
+      let finished = false;
+      await request(endpoint, { ...payload, stream: true, cache_prompt: false,
+        ...(onMetrics ? { timings_per_token: true } : {}) }, packet => {
+        const event = decode(packet);
+        if (!event) return;
+        if (event.truncated) throw new Error('翻譯內容超過模型上下文上限，未套用任何結果。');
+        const value = event.timings;
+        // The first token can have a near-zero decode time; wait for another token or the final timing.
+        if (onMetrics && value && Number.isSafeInteger(value.predicted_n) && value.predicted_n > 0 &&
+            (value.predicted_n > 1 || event.finished) &&
+            Number.isFinite(value.predicted_ms) && value.predicted_ms > 0 &&
+            Number.isFinite(value.predicted_per_second) && value.predicted_per_second >= 0) {
+          timings = value;
+          metrics(true);
+        }
+        if (typeof event.content === 'string' && event.content) {
+          if (finished) throw new Error('翻譯引擎回傳重複的完成內容。');
+          output += event.content;
+          size += Buffer.byteLength(event.content, 'utf8');
+          if (size > 2 * 1024 * 1024) throw new Error('翻譯工具輸出超過上限，原歌詞仍保留。');
+          if (!activity.hasOutput) { activity.hasOutput = true; onActivity(activity); }
+        }
+        if (event.finished) {
+          if (event.limit) throw new Error('模型譯文達到輸出上限，未套用任何結果。');
+          finished = true;
+        }
+      });
+      if (!finished) throw new Error('翻譯串流中斷，未收到完整結果；原歌詞仍保留。');
+      metrics(false);
+      if (timings) { totalTokens += timings.predicted_n; totalGenerationMs += timings.predicted_ms; }
+      return output;
+    }
+
+    async function countTokens(content, addSpecial = false) {
+      const result = await request('/tokenize', { content, add_special: addSpecial, parse_special: addSpecial }, undefined, 15000);
+      if (!Array.isArray(result.tokens)) throw new Error('本機引擎未回傳有效的回應格式。');
+      return result.tokens.length;
+    }
+
     return {
-      close,
-      async complete(prompt, schema, tokens) {
-        if (failure) throw failure;
-        requestSignal.throwIfAborted();
-        activity.hasOutput = false;
-        activity.lastOutputAt = performance.now();
-        let timings = null;
-        const metrics = active => {
-          if (!onMetrics) return;
-          const generatedTokens = timings?.predicted_n || 0;
-          const generationMs = timings?.predicted_ms || 0;
-          const elapsed = totalGenerationMs + generationMs;
-          onMetrics({ active, tokensPerSecond: timings?.predicted_per_second ?? null, generatedTokens,
-            averageTokensPerSecond: elapsed > 0 ? (totalTokens + generatedTokens) * 1000 / elapsed : null,
-            totalGeneratedTokens: totalTokens + generatedTokens });
-        };
-        metrics(true);
-        onActivity(activity);
-        let output = '';
-        let size = 0;
-        let finished = false;
-        await request('/completion', { prompt: cliPrompt(prompt), json_schema: schema, stream: true, cache_prompt: false, id_slot: 0,
-          n_predict: tokens, temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, seed: 1, repeat_penalty: 1,
-          ...(onMetrics ? { timings_per_token: true } : {}) }, packet => {
-          if (packet.truncated) throw new Error('翻譯內容超過模型上下文上限，未套用任何結果。');
-          const value = packet.timings;
-          // The first token can have a near-zero decode time; wait for another token or the final timing.
-          if (onMetrics && value && Number.isSafeInteger(value.predicted_n) && value.predicted_n > 0 &&
-              (value.predicted_n > 1 || packet.stop === true) &&
-              Number.isFinite(value.predicted_ms) && value.predicted_ms > 0 &&
-              Number.isFinite(value.predicted_per_second) && value.predicted_per_second >= 0) {
-            timings = value;
-            metrics(true);
-          }
-          if (typeof packet.content === 'string' && packet.content) {
-            if (finished) throw new Error('翻譯引擎回傳重複的完成內容。');
-            output += packet.content;
-            size += Buffer.byteLength(packet.content, 'utf8');
-            if (size > 2 * 1024 * 1024) throw new Error('翻譯工具輸出超過上限，原歌詞仍保留。');
-            if (!activity.hasOutput) { activity.hasOutput = true; onActivity(activity); }
-          }
-          if (packet.stop === true) {
-            if (packet.stop_type === 'limit') throw new Error('模型譯文達到輸出上限，未套用任何結果。');
-            finished = true;
-          }
+      close, contextSize, countTokens,
+      async countPrompt(messages, template) {
+        const result = await request('/apply-template', { messages, ...template }, undefined, 15000);
+        if (typeof result.prompt !== 'string') throw new Error('本機引擎未回傳有效的回應格式。');
+        return countTokens(result.prompt, true);
+      },
+      complete(prompt, schema, tokens) {
+        return generate('/completion', { prompt: cliPrompt(prompt), json_schema: schema, id_slot: 0,
+          n_predict: tokens, temperature: 0.7, top_p: 0.8, top_k: 20, min_p: 0, seed: 1, repeat_penalty: 1 },
+        packet => ({ ...packet, finished: packet.stop === true, limit: packet.stop_type === 'limit' }));
+      },
+      chat({ messages, schema, tokens, template, sampling }) {
+        return generate('/v1/chat/completions', { ...sampling, ...template, model: alias, messages, max_tokens: tokens,
+          response_format: { type: 'json_schema', json_schema: { name: 'lyrics_translation', strict: true, schema } }
+        }, packet => {
+          const choice = packet.choices?.[0];
+          if (!choice && !packet.timings) return null;
+          const reason = choice?.finish_reason;
+          if (reason && reason !== 'stop' && reason !== 'length') throw new Error('翻譯串流中斷，未收到完整結果；原歌詞仍保留。');
+          return { content: choice?.delta?.content, timings: packet.timings, truncated: packet.truncated,
+            finished: Boolean(reason), limit: reason === 'length' };
         });
-        if (!finished) throw new Error('翻譯串流中斷，未收到完整結果；原歌詞仍保留。');
-        metrics(false);
-        if (timings) { totalTokens += timings.predicted_n; totalGenerationMs += timings.predicted_ms; }
-        return output;
       }
     };
   } catch (error) {

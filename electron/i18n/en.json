@@ -710,5 +710,20 @@
   "不支援的格式": "Unsupported format",
   "請拖入本機 .lrc 歌詞檔案。": "Drop a local .lrc lyrics file.",
   "無法讀取拖入的檔案，請從檔案總管拖入本機檔案。": "Could not read the dropped file. Drag a local file from File Explorer.",
-  "無法連接桌面檔案拖放介面。請先儲存歌詞，再完整關閉並重新開啟 LRCraft 後重試。": "Desktop file dropping is unavailable. Save your lyrics, quit LRCraft fully, then reopen it and try again."
+  "無法連接桌面檔案拖放介面。請先儲存歌詞，再完整關閉並重新開啟 LRCraft 後重試。": "Desktop file dropping is unavailable. Save your lyrics, quit LRCraft fully, then reopen it and try again.",
+  "依全曲原意翻譯，保留語氣、細節與敘事視角。": "Translate with the full song in context, preserving tone, details, and narrative perspective.",
+  "依全曲原意翻譯，兼顧譯文的語氣、情緒與閱讀節奏。": "Translate with the full song in context, balancing tone, emotion, and reading rhythm.",
+  "Gemma 4 12B 的 GPU 模式使用 CPU／GPU 混合運算。": "Gemma 4 12B uses both the CPU and GPU in GPU mode.",
+  "提示詞處理速度": "Prompt processing speed",
+  "模型載入時間": "Model load time",
+  "系統記憶體": "System RAM",
+  "思考模式": "Thinking mode",
+  "正在依全曲上下文翻譯 {0} 行": "Translating {0} lines with full-song context",
+  "正在翻譯第 {0}–{1} 行（共 {2} 行）": "Translating lines {0}–{1} of {2}",
+  "模型翻譯輸出不正確（第 {0} 行），未套用任何結果。": "Invalid model output on line {0}. No changes were applied.",
+  "選擇 Qwen4 權重資料夾": "Choose a Qwen4 weights folder",
+  "匯入 Qwen4 權重": "Import Qwen4 weights",
+  "Qwen4 使用 NVIDIA CUDA 13，建議將權重保存在 SSD。": "Qwen4 uses NVIDIA CUDA 13. An SSD is recommended for the weights.",
+  "Qwen4 權重已匯入": "Qwen4 weights imported",
+  "請選擇含有完整兩個 Qwen4 AD-IQ3_S 權重分檔的資料夾。": "Choose a folder containing both complete Qwen4 AD-IQ3_S shards."
 }
