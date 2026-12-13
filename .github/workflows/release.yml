@@ -1,4 +1,4 @@
-name: 發佈 Windows 安裝檔
+name: 發佈 LRCraft Windows 安裝檔
 
 on:
   push:

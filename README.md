@@ -23,11 +23,13 @@ LRCraft 致力於提供高效率、精準且流暢的歌詞製作體驗，讓歌
 
 LRCraft is an intelligent lyrics editor for Windows, featuring precise timestamp editing, audio synchronization, AI-powered lyrics alignment, translation, and bilingual lyrics editing.
 
-[下載 Windows 安裝檔](https://github.com/xu3u04u48/LRCEdit/releases/latest) · [版本說明](https://github.com/xu3u04u48/LRCEdit/releases)
+[下載 LRCraft](https://github.com/xu3u04u48/LRCEdit/releases/latest) · [版本說明](https://github.com/xu3u04u48/LRCEdit/releases) · [品牌素材](docs/branding.md)
 
 ## 下載與更新
 
 支援 Windows 10／11 x64。首個 LRCraft 版本沿用 `LRCEdit.Setup.<版本>.exe` 檔名，讓 LRCEdit 的既有更新器能辨識安裝檔。執行後會安裝 LRCraft。
+
+LRCraft 原名 LRCEdit。GitHub 倉庫及內建更新來源沿用 `xu3u04u48/LRCEdit`，升級沿用原有安裝識別、草稿與設定路徑。
 
 安裝版啟動時會檢查更新，也能從「工具 → 檢查更新」手動查詢。發現新版時會顯示版本說明。下載並驗證完成後，按「關閉並安裝」才會開始更新。
 
