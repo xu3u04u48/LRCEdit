@@ -73,8 +73,8 @@ export function TranslationFrame({ provider, source, service, settings, progress
     <ModalActions className="translation-footer">
       {preview && <span className="translation-footer-note">校對後再套用，可使用復原還原</span>}
       {working ? <CancelOperationButton canceling={canceling} onClick={onCancel} />
-        : <Button variant={preview ? 'secondary' : 'primary'} disabled={!canTranslate} onClick={onTranslate}>
-          <Languages size={16} />{repeat || preview || hasOldTranslation ? '重新翻譯' : '翻譯整首歌詞'}
+        : <Button variant="primary" disabled={!canTranslate} onClick={onTranslate}>
+          <Languages size={16} />{repeat || preview || hasOldTranslation ? '翻譯' : '翻譯整首歌詞'}
         </Button>}
       {preview && !working && <>
         <Button variant="secondary" onClick={onDiscard}>放棄預覽</Button>

@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, protocol, Menu, shell } = require('electron');
+const { mkdtempSync, rmSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -12,7 +13,24 @@ const { createRecognition } = require('./recognition.cjs');
 const { createTranslation } = require('./translation.cjs');
 const { createGemini } = require('./gemini.cjs');
 const { createUpdates, releasesUrl } = require('./updates.cjs');
+const { configureProfile } = require('./profile.cjs');
+const { showStartupProblem } = require('./startup-problem.cjs');
 const geminiModels = require('./gemini-models.json');
+
+let startupProblem;
+try {
+  configureProfile(app);
+  app.setName('LRCraft');
+  if (app.isPackaged && process.platform === 'win32') app.setAppUserModelId('com.lrceditor.desktop');
+} catch (error) {
+  startupProblem = { title: '無法開啟 LRCraft 本機資料', detail: `請確認既有資料夾可存取後再重開程式\n${error.message}` };
+  try {
+    const temporaryProfile = mkdtempSync(path.join(app.getPath('temp'), 'lrcraft-startup-'));
+    app.once('quit', () => { try { rmSync(temporaryProfile, { recursive: true, force: true }); } catch {} });
+    app.setPath('userData', temporaryProfile);
+    app.setPath('sessionData', temporaryProfile);
+  } catch (cause) { console.error('無法建立啟動警告的暫存目錄', cause); }
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'lrc-audio', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }
@@ -24,6 +42,7 @@ let audio = null;
 let dirty = false;
 let closing = false;
 let operation = false;
+let pendingPrompt;
 const recognition = createRecognition(progress => {
   if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('recognition:progress', progress);
 });
@@ -48,15 +67,58 @@ async function chooseFile(title, filters) {
   return canceled ? null : filePaths[0] || null;
 }
 
-async function showChoice(options) {
-  const { response } = await dialog.showMessageBox(window, { ...options, noLink: true });
-  return response;
+function cancelPrompt(contents) {
+  if (!pendingPrompt || pendingPrompt.contents !== contents) return;
+  const { prompt, resolve } = pendingPrompt;
+  pendingPrompt = null;
+  resolve({ index: prompt.cancelId });
+}
+
+function showPrompt(options) {
+  const contents = window?.webContents;
+  if (!contents || contents.isDestroyed()) return Promise.resolve({ index: options.cancelId });
+  if (pendingPrompt) throw new Error('請先完成目前的確認。');
+  const prompt = { ...options, id: randomUUID() };
+  return new Promise(resolve => {
+    pendingPrompt = { contents, prompt, resolve };
+    try { contents.send('window:show-prompt', prompt); }
+    catch { cancelPrompt(contents); }
+  });
+}
+
+async function chooseSaveTarget(defaultPath, suggested) {
+  const choice = await dialog.showOpenDialog(window, {
+    title: '選擇儲存資料夾', defaultPath, properties: ['openDirectory', 'createDirectory']
+  });
+  const folder = choice.filePaths[0];
+  if (choice.canceled || !folder) return null;
+
+  let filename = suggested;
+  let error;
+  while (true) {
+    const reply = await showPrompt({
+      title: '儲存歌詞', message: '支援 .lrc 和 .txt，未輸入副檔名時會使用 .lrc。', detail: folder,
+      filename, error, buttons: ['取消', '儲存'], defaultId: 1, cancelId: 0
+    });
+    if (reply.index !== 1) return null;
+    filename = reply.filename;
+    const name = filename.trim();
+    const fullName = path.extname(name) ? name : `${name}.lrc`;
+    if (!name || fullName.length > 255 || /[<>:"/\\|?*\u0000-\u001f]|\.$/.test(name) ||
+        /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)) {
+      error = '請輸入有效的歌詞檔名。';
+    } else if (!['.lrc', '.txt'].includes(path.extname(fullName).toLowerCase())) {
+      error = '請使用 .lrc 或 .txt 副檔名。';
+    } else {
+      return path.join(folder, fullName);
+    }
+  }
 }
 
 const drafts = createDraftStore(path.join(app.getPath('userData'), 'recovery'));
 const digestLyrics = bytes => createHash('sha256').update(bytes).digest('hex');
 const updates = createUpdates({
-  enabled: app.isPackaged && process.platform === 'win32',
+  enabled: !startupProblem && app.isPackaged && process.platform === 'win32',
   version: () => app.getVersion(),
   setClosing: value => { closing = value; },
   notify: status => {
@@ -102,10 +164,10 @@ handle('draft:recover', async () => {
   const candidate = await drafts.latest();
   if (!candidate) return null;
   const { text, format, translations, timingReviews, source, audioPath } = candidate.value;
-  const response = await showChoice({
-    type: 'question', title: '復原本機草稿', message: '發現未儲存的歌詞草稿。',
+  const { index: response } = await showPrompt({
+    title: '復原本機草稿', message: '發現未儲存的歌詞草稿。',
     detail: `${source ? path.basename(source.path) : '未命名.lrc'} · ${candidate.modifiedAt.toLocaleString('zh-TW')}\n復原會載入編輯器，按「儲存」才會寫入歌詞檔。`,
-    buttons: ['復原草稿', '稍後處理', '捨棄草稿'], defaultId: 0, cancelId: 1
+    buttons: ['復原草稿', '稍後處理', '捨棄草稿'], defaultId: 0, cancelId: 1, dangerId: 2
   });
   if (response === 1) return null;
   if (response === 2) { await drafts.discard(candidate); return null; }
@@ -196,7 +258,7 @@ handle('lyrics:save', async request => {
   if (!request || typeof request.text !== 'string' || typeof request.saveAs !== 'boolean' ||
       (request.id !== null && typeof request.id !== 'string') ||
       (request.audioUrl !== null && (!audio || typeof request.audioUrl !== 'string' || request.audioUrl !== `lrc-audio://track/${audio.id}`))) {
-    throw new Error('儲存資料格式不正確。請完整關閉並重新開啟 LRCEdit 後重試。');
+    throw new Error('儲存資料格式不正確。請完整關閉並重新開啟 LRCraft 後重試。');
   }
   if (Buffer.byteLength(request.text, 'utf8') > 10 * 1024 * 1024) throw new Error('歌詞超過第一版 10 MB 的限制。');
   if (request.translations !== undefined && !validTranslations(request.translations)) throw new Error('譯文儲存資料格式不正確。');
@@ -204,8 +266,8 @@ handle('lyrics:save', async request => {
   if (!validTimingReviews(timingReviews)) throw new Error('時間軸校對資料格式不正確。');
   if (request.id !== null && request.id !== document?.id) throw new Error('檔案狀態已改變，請另存為新檔。');
   if (timingReviews.length) {
-    const response = await showChoice({
-      type: 'warning', title: '時間軸尚未校對',
+    const { index: response } = await showPrompt({
+      title: '時間軸尚未校對',
       message: `仍有 ${timingReviews.length} 行紅色時間軸待校對`,
       detail: '你可以取消儲存並回到歌詞區校對，或保留紅色標記繼續儲存',
       buttons: ['取消', '繼續儲存'], defaultId: 0, cancelId: 0
@@ -214,30 +276,36 @@ handle('lyrics:save', async request => {
   }
   const current = request.id === document?.id ? document : null;
   let target = current?.path;
-  if (request.saveAs || !target) {
+  const chooseTarget = request.saveAs || !target;
+  if (chooseTarget) {
     const track = request.audioUrl === null ? null : audio;
     const suggested = track ? `${path.parse(track.path).name}.lrc` : target ? path.basename(target) : '未命名.lrc';
-    const defaultPath = target ? path.join(path.dirname(target), suggested) : track ? path.join(path.dirname(track.path), suggested) : suggested;
-    const choice = await dialog.showSaveDialog(window, {
-      title: '儲存歌詞', defaultPath, filters,
-      properties: ['showOverwriteConfirmation', 'createDirectory']
-    });
-    if (choice.canceled || !choice.filePath) return null;
-    target = choice.filePath;
+    const folder = target ? path.dirname(target) : track ? path.dirname(track.path) : app.getPath('downloads');
+    target = await chooseSaveTarget(folder, suggested);
+    if (!target) return null;
   }
   if (!['.lrc', '.txt'].includes(path.extname(target).toLowerCase())) throw new Error('歌詞只能儲存為 .lrc 或 .txt，不會覆寫音訊或其他類型檔案。');
   if (audio && path.resolve(target).toLowerCase() === path.resolve(audio.path).toLowerCase()) throw new Error('無法覆寫目前開啟的音訊檔案。');
-  if (current && path.resolve(target).toLowerCase() === path.resolve(current.path).toLowerCase()) {
+  const sameFile = current && path.resolve(target).toLowerCase() === path.resolve(current.path).toLowerCase();
+  let changed = false;
+  if (sameFile) {
     let disk = null;
     try { disk = await fs.readFile(target); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    if (!disk || digestLyrics(disk) !== current.digest) {
-      const response = await showChoice({
-        type: 'warning', title: '原始檔案已變更',
-        message: '此歌詞檔已被其他程式修改或移除。', detail: '覆寫會以目前編輯內容取代磁碟上的版本。選擇取消可保留內容並改用另存新檔。',
-        buttons: ['取消', '覆寫檔案'], defaultId: 0, cancelId: 0
-      });
-      if (response !== 1) return null;
-    }
+    changed = !disk || digestLyrics(disk) !== current.digest;
+  }
+  const destination = chooseTarget ? await fs.lstat(target).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  }) : null;
+  if (destination && !destination.isFile()) throw new Error('選取的儲存位置有同名資料夾或連結，請使用其他檔名。');
+  if (changed || destination) {
+    const { index } = await showPrompt({
+      title: changed ? '原始檔案已變更' : '同名檔案已存在',
+      message: changed ? '此歌詞檔已被其他程式修改或移除。' : `要覆寫「${path.basename(target)}」嗎？`,
+      detail: '覆寫會以目前編輯內容取代磁碟上的版本。選擇取消可保留內容並改用另存新檔。',
+      buttons: ['取消', '覆寫檔案'], defaultId: 0, cancelId: 0, dangerId: 1
+    });
+    if (index !== 1) return null;
   }
   const format = request.format || current?.format || { encoding: 'utf-8', bom: false };
   if (!['utf-8', 'utf-16le', 'utf-16be'].includes(format.encoding) || typeof format.bom !== 'boolean' ||
@@ -276,11 +344,11 @@ handle('audio:drop', loadAudio);
 handle('document:confirm', async keepDraft => {
   const choices = keepDraft === true ? ['save', 'keep', 'discard', 'cancel'] : ['save', 'discard', 'cancel'];
   const labels = { save: '儲存', keep: '保留草稿', discard: '不儲存', cancel: '取消' };
-  const response = await showChoice({
-    type: 'question', title: '尚有未儲存的變更', message: '要先儲存目前的歌詞與音訊位置嗎？',
+  const { index: response } = await showPrompt({
+    title: '尚有未儲存的變更', message: '要先儲存目前的歌詞與音訊位置嗎？',
     detail: keepDraft === true ? '可保留本機草稿，下次開啟時選擇復原。選擇不儲存會捨棄目前的變更。' :
       '選擇不儲存並離開目前文件會捨棄尚未寫入檔案的歌詞或音訊位置變更。',
-    buttons: choices.map(choice => labels[choice]), defaultId: 0, cancelId: choices.length - 1
+    buttons: choices.map(choice => labels[choice]), defaultId: 0, cancelId: choices.length - 1, dangerId: choices.indexOf('discard')
   });
   return choices[response];
 });
@@ -289,6 +357,14 @@ ipcMain.on('document:dirty', (event, value) => {
   if (!trusted(event) || typeof value !== 'boolean') return;
   dirty = value;
   if (process.platform === 'darwin') window.setDocumentEdited(value);
+});
+ipcMain.on('window:answer-prompt', (event, id, index, filename) => {
+  if (!trusted(event) || pendingPrompt?.contents !== event.sender) return;
+  const { prompt, resolve } = pendingPrompt;
+  if (id !== prompt.id || !Number.isInteger(index) || index < 0 || index >= prompt.buttons.length) return;
+  if (prompt.filename !== undefined && index !== prompt.cancelId && (typeof filename !== 'string' || filename.length > 255)) return;
+  pendingPrompt = null;
+  resolve({ index, filename });
 });
 ipcMain.on('window:close', event => {
   if (!trusted(event) || operation) return;
@@ -312,7 +388,7 @@ async function createWindow() {
   window = new BrowserWindow({
     width: 1440, height: 940, minWidth: 800, minHeight: 520,
     frame: process.platform !== 'win32',
-    title: 'LRCEdit', backgroundColor: '#f5f5f6', icon: path.join(__dirname, 'assets/lrc-editor.ico'),
+    title: 'LRCraft', backgroundColor: '#f5f5f6', icon: path.join(__dirname, 'assets/lrcraft.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
   Menu.setApplicationMenu(null);
@@ -329,6 +405,12 @@ async function createWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
+  const contents = window.webContents;
+  contents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) cancelPrompt(contents);
+  });
+  contents.on('render-process-gone', () => cancelPrompt(contents));
+  contents.once('destroyed', () => cancelPrompt(contents));
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.on('maximize', () => window.webContents.send('window:maximized', true));
   window.on('unmaximize', () => window.webContents.send('window:maximized', false));
@@ -344,21 +426,29 @@ async function createWindow() {
 }
 
 app.whenReady().then(async () => {
-  protocol.handle('lrc-audio', async request => {
-    const url = new URL(request.url);
-    if (!audio || url.hostname !== 'track' || url.pathname !== `/${audio.id}` || !['GET', 'HEAD'].includes(request.method)) {
-      return new Response('找不到音訊', { status: 404 });
-    }
+  if (!startupProblem) {
     try {
-      return await serveAudio(request, audio.path);
-    } catch {
-      return new Response('無法讀取音訊', { status: 500 });
+      protocol.handle('lrc-audio', async request => {
+        const url = new URL(request.url);
+        if (!audio || url.hostname !== 'track' || url.pathname !== `/${audio.id}` || !['GET', 'HEAD'].includes(request.method)) {
+          return new Response('找不到音訊', { status: 404 });
+        }
+        try {
+          return await serveAudio(request, audio.path);
+        } catch {
+          return new Response('無法讀取音訊', { status: 500 });
+        }
+      });
+      await createWindow();
+      return;
+    } catch (error) {
+      startupProblem = { title: '無法啟動 LRCraft', detail: `${error.message}\n請確認已安裝依賴並執行 npm run build。` };
     }
-  });
-  await createWindow();
+  }
+  await showStartupProblem(startupProblem, window);
 }).catch(error => {
-  dialog.showErrorBox('無法啟動 LRCEdit', `${error.message}\n請確認已安裝依賴並執行 npm run build。`);
-  app.quit();
+  console.error('無法顯示啟動警告', startupProblem, error);
+  app.exit(1);
 });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { recognition.cancel(); translation.cancel(); for (const instance of geminis.values()) instance.cancel(); });

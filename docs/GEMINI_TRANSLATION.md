@@ -6,7 +6,7 @@
 
 1. 到 [Google AI Studio API Key](https://aistudio.google.com/apikey) 建立自己的專案及 API Key。請在 [專案頁面](https://aistudio.google.com/projects) 確認是未連結計費的 Free Tier 專案，不要按啟用計費或升級。
 2. 若專案顯示 Verification needed，先依 [免費專案驗證](https://aistudio.google.com/docs/verification) 完成手機驗證。本工具會區分 `FREE_TIER_VERIFICATION_REQUIRED`，不引導改用付費方案。
-3. 完整重開更新後的 LRCEdit，點「AI翻譯」→「線上翻譯」，在密碼欄位貼上自己的 API Key，按「儲存 Key」。依使用者要求存入此應用程式 renderer 的 localStorage，下次開啟自動讀取。這是未加密的本機儲存，適合自己的電腦，請勿在共用電腦保存。不要把值貼到歌詞、聊天、程式碼或命令歷史。
+3. 完整重開 LRCraft，點「AI翻譯」→「線上翻譯」，在密碼欄位貼上自己的 API Key，按「儲存 Key」。Key 存入此應用程式 renderer 的 localStorage，下次開啟自動讀取。這是未加密的本機儲存，適合自己的電腦，請勿在共用電腦保存。不要把值貼到歌詞、聊天、程式碼或命令歷史。
 4. 可按「清除 Key」移除本地儲存。優先使用已儲存的 Key；沒有時仍支援主程序的 `GEMINI_API_KEY` 環境變數。尚未儲存的修改不會拿來翻譯；成功儲存後立即生效。若用環境變數，啟動程式須取得新環境。輸入欄位會遮蔽 Key，狀態／錯誤不顯示完整值；開啟視窗、儲存 Key 或切換分頁不會呼叫 Gemini API。
 5. 預設目標為台灣繁體中文。確認 Key 來自未連結計費的 Free Tier 專案及文字傳送提示後，按「翻譯整首歌詞」。同一次請求送出所有有文字的歌詞，由 Gemini 直接回傳各行的譯文。標籤與空白段落不送出。
 6. 完整結果通過 ID 和原行快照核對後，會顯示「翻譯預覽」。預覽移除沒有時間戳的空白行，保留有時間戳的空白段落。可按「套用雙語歌詞」或「覆蓋為譯文」更新編輯器。套用前會再次核對文件版本與原行內容。

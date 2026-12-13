@@ -149,7 +149,7 @@ function diagnosticReport(request, language, initial, matches, transcript, retri
   if (!missing.length && !estimated.length) return;
   const skipped = missing.length > 100 ? ` 等 ${missing.length} 行` : '';
   return [
-    'LRCEdit 智慧對軸漏配診斷 · 時間以秒計 · 行號依非空歌詞順序',
+    'LRCraft 智慧對軸漏配診斷 · 時間以秒計 · 行號依非空歌詞順序',
     `Whisper ${release} · ${model.label} · ${engines[request.device].label} · ${quality.label} · ${request.language} → ${language}`,
     ...(bpm === undefined ? [] : [`音樂節拍約 ${bpm} BPM`]),
     `首輪 ${initial.filter(match => match.start !== null).length} / ${matches.length} · 最終 ${matches.length - missing.length} / ${matches.length}`,

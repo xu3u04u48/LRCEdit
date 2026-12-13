@@ -1,10 +1,10 @@
 {
   "name": "lrc-editor",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "type": "module",
-  "description": "本機 LRC 歌詞與時間同步編輯器",
-  "author": "LRCEdit",
+  "description": "LRCraft — 智慧歌詞編輯器",
+  "author": "LRCraft",
   "main": "electron/main.cjs",
   "scripts": {
     "setup:desktop": "install-electron",
@@ -34,14 +34,17 @@
   },
   "build": {
     "appId": "com.lrceditor.desktop",
-    "productName": "LRCEdit",
+    "productName": "LRCraft",
     "directories": { "output": "release" },
     "files": ["dist/**/*", "electron/**/*", "package.json"],
     "asar": true,
-    "win": { "target": "nsis", "icon": "electron/assets/lrc-editor.ico" },
+    "win": { "target": "nsis", "icon": "electron/assets/lrcraft.ico" },
     "publish": { "provider": "github", "owner": "xu3u04u48", "repo": "LRCEdit" },
     "nsis": {
       "artifactName": "LRCEdit.Setup.${version}.${ext}",
+      "include": "build/installer.nsh",
+      "installerIcon": "electron/assets/lrcraft.ico",
+      "uninstallerIcon": "electron/assets/lrcraft.ico",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true

@@ -35,7 +35,7 @@ export function ModelSetup({ title, working, installed, size, onClick, children 
 }) {
   return <div className="recognition-setup">
     <div><strong>{title}</strong>{children}</div>
-    <Button variant="secondary" disabled={working} title={installed ? `重新下載約 ${megabytes(size)} MB` : undefined} onClick={onClick}>
+    <Button variant={installed ? 'secondary' : 'primary'} disabled={working} title={installed ? `重新下載約 ${megabytes(size)} MB` : undefined} onClick={onClick}>
       <Download size={16} />{installed ? '重新下載' : '下載模型與引擎'}
     </Button>
   </div>;

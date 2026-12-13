@@ -17,6 +17,19 @@ export interface FileInfo {
   format: Format;
 }
 
+export interface DesktopPrompt {
+  id: string;
+  title: string;
+  message: string;
+  detail?: string;
+  buttons: string[];
+  defaultId: number;
+  cancelId: number;
+  dangerId?: number;
+  filename?: string;
+  error?: string;
+}
+
 export interface AudioMetadata { title?: string; artist?: string; album?: string }
 
 export interface AudioFile {
@@ -132,6 +145,8 @@ declare global {
       onGeminiProgress(listener: (progress: RecognitionProgress) => void): () => void;
       onTranslationProgress(listener: (progress: TranslationProgress) => void): () => void;
       confirmUnsaved(keepDraft?: boolean): Promise<Result<'save' | 'keep' | 'discard' | 'cancel'>>;
+      onPrompt?(listener: (prompt: DesktopPrompt) => void): () => void;
+      answerPrompt?(id: string, index: number, filename?: string): void;
       setDirty(dirty: boolean): void;
       closeWindow(): void;
       controlWindow?(action: 'minimize' | 'toggle-maximize' | 'close'): void;

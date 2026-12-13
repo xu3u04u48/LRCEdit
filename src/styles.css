@@ -64,7 +64,7 @@ body { margin: 0; min-width: 0; }
   animation: startup-fade-out 1000ms ease-in-out both;
 }
 .startup-brand img {
-  width: clamp(100px, 24vmin, 156px);
+  width: clamp(180px, 36vmin, 268px);
   height: auto;
   animation: startup-fade-in 280ms ease-out both;
 }
@@ -108,8 +108,10 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-he
 .window-control-close:hover { background: #c43849; color: white; }
 .window-control:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .document-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.app-logo { display: block; width: 24px; height: 24px; object-fit: contain; flex-shrink: 0; }
-.document-title strong { font-size: 15px; font-weight: 650; white-space: nowrap; }
+.app-logo { display: block; width: auto; height: 26px; object-fit: contain; flex-shrink: 0; }
+.about-brand { display: grid; gap: 12px; }
+.about-brand h3 { margin: 0; font-size: 18px; }
+.about-brand p[lang] { color: var(--text-muted); }
 .document-divider, .status-divider { width: 1px; height: 14px; margin: 0 4px; flex-shrink: 0; background: var(--border-strong); }
 .document-name { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 14px; }
 .dirty-dot { color: var(--warning); font-size: 8px; }
@@ -257,13 +259,18 @@ input[type="range"] { cursor: pointer; accent-color: var(--accent); }
 .update-notes h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
 .update-notes-content { max-height: min(240px, 35dvh); overflow: auto; margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .modal::backdrop { background: #20242b40; }
+.app:has(.desktop-prompt[open]) .modal:not(.desktop-prompt)::backdrop { background: transparent; }
+.desktop-prompt-detail { margin-bottom: 16px; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.desktop-prompt .modal-actions { flex-wrap: wrap; }
 .modal-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .modal-heading h2 { margin: 2px 0 8px; font-size: 18px; font-weight: 600; }
 .modal-heading p { max-height: 80px; overflow: auto; color: var(--text-muted); font-size: 13px; line-height: 22px; overflow-wrap: anywhere; }
 .modal-heading > button { margin: -4px -4px 0 0; flex-shrink: 0; }
-.paste-input, .timestamp-input, .song-fields input, .tool-row select { display: block; width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius); color: var(--text); background: var(--surface); }
+.paste-input, .timestamp-input, .prompt-filename, .song-fields input, .tool-row select { display: block; width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius); color: var(--text); background: var(--surface); }
 .paste-input { min-height: 240px; max-height: 45dvh; padding: 12px; resize: vertical; font: 15px/26px var(--font-mono), "Microsoft JhengHei UI", monospace; }
 .timestamp-input { height: 40px; padding: 8px 12px; font: 16px var(--font-mono); }
+.prompt-filename { height: 40px; padding: 8px 12px; }
+.prompt-filename:focus-visible { border-color: var(--accent); }
 .field-label { display: block; margin-bottom: 8px; color: var(--text-muted); font-size: 13px; }
 .dialog-note { margin-top: 16px; color: var(--text-muted); font-size: 12px; line-height: 22px; }
 .dialog-error { margin-top: 12px; padding: 8px 12px; border-left: 2px solid var(--error); color: var(--error); background: var(--error-soft); font-size: 13px; line-height: 20px; }

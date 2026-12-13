@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { FileText, Keyboard, RotateCcw, Trash2 } from 'lucide-react';
+import { FileText, Info, Keyboard, RotateCcw, Trash2 } from 'lucide-react';
 import type { Format, UpdateStatus } from '../desktop';
 import { version } from '../../package.json';
-import { Modal, ModalActions } from './Modal';
+import { Modal, ModalActions, ModalCloseButton } from './Modal';
 import { Button, DialogError, TimeAdjustButtons } from './UiControls';
 
 interface Props {
@@ -20,13 +20,14 @@ interface Props {
   compact(): void;
   showInfo(): void;
   showHelp(): void;
+  showAbout(): void;
   clear(): void;
   reset(): void;
   close(): void;
 }
 
 export function ToolsDialog({ format, busy, timed, canCompact, error, update, checkUpdate, downloadUpdate, installUpdate,
-  setFormat, shift, compact, showInfo, showHelp, clear, reset, close }: Props) {
+  setFormat, shift, compact, showInfo, showHelp, showAbout, clear, reset, close }: Props) {
   const encoding = format.encoding === 'utf-8' && format.bom ? 'utf-8-bom' : format.encoding;
   const [openError, setOpenError] = useState('');
   const updateMessage = 'message' in update && update.message ? update.message :
@@ -48,8 +49,9 @@ export function ToolsDialog({ format, busy, timed, canCompact, error, update, ch
       <fieldset className="tool-list" disabled={busy}>
         <Button className="tool-button" onClick={showInfo}><FileText size={17} /><span>歌曲資訊</span><kbd>R</kbd></Button>
         <Button className="tool-button" onClick={showHelp}><Keyboard size={17} /><span>操作與快捷鍵</span></Button>
+        <Button className="tool-button" onClick={showAbout}><Info size={17} /><span>關於 LRCraft</span></Button>
         <div className="tool-row">
-          <div><strong>LRCEdit {version}</strong>{updateMessage && <p role="status">{updateMessage}</p>}
+          <div><strong>LRCraft {version}</strong>{updateMessage && <p role="status">{updateMessage}</p>}
             {openError && <p role="alert">{openError}</p>}</div>
           <div className="tool-actions">
             {update.status === 'available' && update.canDownload ?
@@ -85,7 +87,7 @@ export function ToolsDialog({ format, busy, timed, canCompact, error, update, ch
         <Button className="tool-button danger-hover" onClick={reset}><RotateCcw size={17} /><span>重設全部</span></Button>
       </fieldset>
       {error && <DialogError>{error}</DialogError>}
-      <ModalActions><Button variant="primary" disabled={busy} onClick={close}>關閉</Button></ModalActions>
+      <ModalActions><ModalCloseButton disabled={busy} onClick={close} /></ModalActions>
     </Modal>
   );
 }

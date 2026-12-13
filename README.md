@@ -1,12 +1,33 @@
-# LRCEdit
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/branding/lrcraft-dark.svg">
+    <img src="public/branding/lrcraft.svg" alt="LRCraft" width="320">
+  </picture>
+</p>
 
-LRCEdit 是繁體中文的 Windows 歌詞編輯器。載入歌詞和本機音訊，就能逐行標記時間、自動對軸、反覆試聽，也能在同一條時間軸上製作與校對雙語 LRC。
+# LRCraft
+
+**智慧歌詞編輯器**
+
+精準對軸，打造每一句歌詞。
+
+整合歌詞編輯、音訊同步、AI 智慧對軸、AI 翻譯及雙語校對的 Windows 桌面應用程式。
+
+LRCraft 是一款專為 LRC 歌詞製作與編輯設計的 Windows 桌面應用程式，整合音訊播放、時間戳編輯、AI 智慧對軸、歌詞翻譯及雙語歌詞校對功能。
+
+使用者可以透過直覺的編輯介面，精準調整歌詞與音樂之間的時間關係，並利用本地或線上 AI 模型輔助完成歌詞對軸與翻譯。
+
+LRCraft 致力於提供高效率、精準且流暢的歌詞製作體驗，讓歌詞編輯、同步、翻譯與校對能夠在同一個工作環境中完成。
+
+**Intelligent Lyrics Editor** · Craft Your Lyrics.
+
+LRCraft is an intelligent lyrics editor for Windows, featuring precise timestamp editing, audio synchronization, AI-powered lyrics alignment, translation, and bilingual lyrics editing.
 
 [下載 Windows 安裝檔](https://github.com/xu3u04u48/LRCEdit/releases/latest) · [版本說明](https://github.com/xu3u04u48/LRCEdit/releases)
 
 ## 下載與更新
 
-支援 Windows 10／11 x64。在最新發行版的下載檔案中選擇 `LRCEdit.Setup.<版本>.exe`。
+支援 Windows 10／11 x64。首個 LRCraft 版本沿用 `LRCEdit.Setup.<版本>.exe` 檔名，讓 LRCEdit 的既有更新器能辨識安裝檔。執行後會安裝 LRCraft。
 
 安裝版啟動時會檢查更新，也能從「工具 → 檢查更新」手動查詢。發現新版時會顯示版本說明。下載並驗證完成後，按「關閉並安裝」才會開始更新。
 
@@ -49,7 +70,7 @@ LRCEdit 是繁體中文的 Windows 歌詞編輯器。載入歌詞和本機音訊
 - **歌詞格式**　開啟 `.lrc`／`.txt`，支援同一行多個時間戳、最多三位小數、`[offset:...]` 及歌曲資訊標籤。讀取與定位以逐行時間戳為準。
 - **編碼與換行**　支援 UTF-8（含有或無 BOM）及帶 BOM 的 UTF-16 LE／BE。儲存預設沿用原編碼和換行，可在「工具」選擇儲存編碼。
 - **本機草稿**　編輯期間會備份未儲存的歌詞、譯文與時間軸。關閉時可選「保留草稿」，重開後可恢復編輯。復原草稿後，仍由你決定何時寫回原檔。
-- **音訊連結與譯文欄位**　另存於程式資料夾下的 `data/audio-links/`。LRC 檔本身保留可在其他軟體閱讀的雙語文字；在 LRCEdit 中獨立編輯譯文時，會優先使用與檔案內容吻合的本機設定。
+- **音訊連結與譯文欄位**　另存於程式資料夾下的 `data/audio-links/`。LRC 檔本身保留可在其他軟體閱讀的雙語文字。LRCraft 獨立編輯譯文時會優先使用與存檔內容吻合的本機設定。
 
 ## 常用快捷鍵
 

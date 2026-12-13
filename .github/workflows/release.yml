@@ -57,10 +57,11 @@ jobs:
       - name: 核對 Windows 執行檔名稱與描述
         shell: pwsh
         run: |
-          $exe = Get-Item -LiteralPath 'release/win-unpacked/LRCEdit.exe' -ErrorAction Stop
+          $brand = (Get-Content -Raw package.json | ConvertFrom-Json).build.productName
+          $exe = Get-Item -LiteralPath "release/win-unpacked/$brand.exe" -ErrorAction Stop
           $description = $exe.VersionInfo.FileDescription
           $product = $exe.VersionInfo.ProductName
-          if ($exe.Name -cne 'LRCEdit.exe' -or $description -cne 'LRCEdit' -or $product -cne 'LRCEdit') {
+          if ($exe.Name -cne "$brand.exe" -or $description -cne $brand -or $product -cne $brand) {
             throw "執行檔資訊不符：$($exe.Name) / $description / $product"
           }
           $details = "Windows executable: $($exe.Name) | File description: $description | Product name: $product"
@@ -72,10 +73,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:RELEASE_TAG
-          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $installer = Get-Item -LiteralPath "release/LRCEdit.Setup.$version.exe"
+          $package = Get-Content -Raw package.json | ConvertFrom-Json
+          $version = $package.version
+          $brand = $package.build.productName
+          $assetName = $package.build.nsis.artifactName.Replace('${version}', $version).Replace('${ext}', 'exe')
+          $installer = Get-Item -LiteralPath "release/$assetName"
           $manifest = Get-Item -LiteralPath 'release/latest.yml'
           $blockmap = Get-Item -LiteralPath "$($installer.FullName).blockmap"
+          $env:LRC_RELEASE_INSTALLER = $installer.FullName
+          $env:LRC_RELEASE_MANIFEST = $manifest.FullName
+          @'
+          const { createHash } = require('node:crypto');
+          const { createReadStream, readFileSync, statSync } = require('node:fs');
+          const { basename } = require('node:path');
+          const { load } = require('js-yaml');
+          const installer = process.env.LRC_RELEASE_INSTALLER;
+          const name = basename(installer);
+          const metadata = load(readFileSync(process.env.LRC_RELEASE_MANIFEST, 'utf8'));
+          const file = metadata.files?.[0];
+          if (metadata.version !== require('./package.json').version || metadata.files.length !== 1 ||
+              file.url !== name || metadata.path !== name || file.size !== statSync(installer).size ||
+              !/^[A-Za-z0-9+/]{86}==$/.test(file.sha512) || metadata.sha512 !== file.sha512) {
+            throw new Error('Installer and latest.yml metadata do not match');
+          }
+          const digest = createHash('sha512');
+          createReadStream(installer).on('data', chunk => digest.update(chunk)).on('end', () => {
+            if (digest.digest('base64') !== file.sha512) throw new Error('Installer SHA-512 mismatch');
+          });
+          '@ | node --input-type=commonjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $existing = gh release view $tag --json isDraft 2>$null
           if ($LASTEXITCODE -eq 0) {
             if (-not ($existing | ConvertFrom-Json).isDraft) {
@@ -83,15 +109,20 @@ jobs:
               exit 0
             }
           } else {
-            $releaseArgs = @($tag, '--verify-tag', '--draft', '--title', "LRCEdit $version")
-            $notes = (git for-each-ref --format='%(contents:body)' "refs/tags/$tag") -join "`n"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            if (-not [string]::IsNullOrWhiteSpace($notes)) {
-              $notesPath = Join-Path $env:RUNNER_TEMP 'lrcedit-release-notes.md'
-              $notes.Trim() | Set-Content -LiteralPath $notesPath -Encoding utf8
+            $releaseArgs = @($tag, '--verify-tag', '--draft', '--title', "$brand $version")
+            $notesPath = "docs/releases/$tag.md"
+            if (Test-Path -LiteralPath $notesPath -PathType Leaf) {
               $releaseArgs += @('--notes-file', $notesPath)
             } else {
-              $releaseArgs += '--generate-notes'
+              $notes = (git for-each-ref --format='%(contents:body)' "refs/tags/$tag") -join "`n"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              if (-not [string]::IsNullOrWhiteSpace($notes)) {
+                $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+                $notes.Trim() | Set-Content -LiteralPath $notesPath -Encoding utf8
+                $releaseArgs += @('--notes-file', $notesPath)
+              } else {
+                $releaseArgs += '--generate-notes'
+              }
             }
             gh release create @releaseArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

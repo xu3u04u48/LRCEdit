@@ -1,4 +1,4 @@
-import { Minus, Plus } from 'lucide-react';
+import { Minus, Plus, X } from 'lucide-react';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
 const buttonStyles = {
@@ -13,6 +13,12 @@ const buttonStyles = {
 export function Button({ variant, className, ...props }: ComponentPropsWithoutRef<'button'> & { variant?: keyof typeof buttonStyles }) {
   const style = variant ? buttonStyles[variant] : undefined;
   return <button className={style && className ? `${style} ${className}` : style || className} {...props} />;
+}
+
+export function WindowCloseButton({ onClick }: { onClick(): void }) {
+  return <Button type="button" className="window-control window-control-close" aria-label="關閉視窗" title="關閉視窗" onClick={onClick}>
+    <X size={16} aria-hidden="true" />
+  </Button>;
 }
 
 export function SelectField({ label, labelClassName, ...props }: ComponentPropsWithoutRef<'select'> & {

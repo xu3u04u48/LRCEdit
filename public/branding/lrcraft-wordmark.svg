@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 55">
+  <style>
+    .lrc { stroke: #007ca8 }
+    .craft { stroke: #1b2e41 }
+    @media (prefers-color-scheme: dark) {
+      .lrc { stroke: #42ceff }
+      .craft { stroke: #e9f4fa }
+    }
+  </style>
+  <g fill="none" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round">
+    <path class="lrc" d="M7 10v27h16m10 0V10h10a8 8 0 0 1 0 16H33m9 0 10 11m31-23a13.5 13.5 0 1 0 0 19"/>
+    <path class="craft" d="M93 37V20m0 6a9 9 0 0 1 9-6m23 0v17m0-8.5a8.5 8.5 0 1 0-17 0 8.5 8.5 0 0 0 17 0m10 8.5V17a7 7 0 0 1 7-7h4m-16 12h14m11-7v15a7 7 0 0 0 7 7h5m-16-17h15"/>
+    <path class="craft" d="M65 48h105" stroke-opacity=".19"/>
+    <path class="lrc" d="M65 46h107" stroke-width="2.6"/>
+  </g>
+</svg>

@@ -46,12 +46,18 @@ contextBridge.exposeInMainWorld('desktop', {
     try {
       const filePath = webUtils.getPathForFile(file);
       if (filePath) return ipcRenderer.invoke('audio:drop', filePath).catch(() => ({
-        ok: false, error: '無法連接桌面音訊拖放介面。請先儲存歌詞，再完整關閉並重新開啟 LRCEdit 後重試。'
+        ok: false, error: '無法連接桌面音訊拖放介面。請先儲存歌詞，再完整關閉並重新開啟 LRCraft 後重試。'
       }));
     } catch {}
     return Promise.resolve({ ok: false, error: '無法讀取拖入的檔案，請從檔案總管拖入本機音訊檔案。' });
   },
   confirmUnsaved: keepDraft => ipcRenderer.invoke('document:confirm', keepDraft),
+  onPrompt: listener => {
+    const handler = (_event, prompt) => listener(prompt);
+    ipcRenderer.on('window:show-prompt', handler);
+    return () => ipcRenderer.removeListener('window:show-prompt', handler);
+  },
+  answerPrompt: (id, index, filename) => ipcRenderer.send('window:answer-prompt', id, index, filename),
   setDirty: dirty => ipcRenderer.send('document:dirty', dirty),
   closeWindow: () => ipcRenderer.send('window:close'),
   ...(process.platform === 'win32' && {

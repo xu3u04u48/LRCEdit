@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import type { DraftSnapshot, UpdateStatus } from './desktop';
+import type { DesktopPrompt, DraftSnapshot, UpdateStatus } from './desktop';
 import { AlertCircle, Check, Copy, Eraser, FilePlus, FolderOpen, Keyboard, Languages, LoaderCircle, Minus, Music2, Plus, Redo2, Save, Settings2, Sparkles, Square, Undo2, Upload, X } from 'lucide-react';
-import { ConfirmModal, Modal, ModalActions } from './components/Modal';
+import { ConfirmModal, DesktopPromptModal, Modal, ModalActions, ModalCloseButton } from './components/Modal';
 import { LyricsTable } from './components/LyricsTable';
 import { Player } from './components/Player';
 import { SongInfoDialog } from './components/SongInfoDialog';
@@ -11,15 +11,16 @@ import { RecognitionDialog } from './components/RecognitionDialog';
 import { TranslationWorkspace } from './components/TranslationWorkspace';
 import { activeTranslation, geminiRecords, isTranslationText, splitSavedTranslation } from './lib/gemini';
 import { useAudio } from './hooks/useAudio';
+import { useDialogLifecycle } from './hooks/useDialogLifecycle';
 import { useDocument } from './hooks/useDocument';
 import { useSync } from './hooks/useSync';
 import { findLoopBounds } from './lib/playbackLoop';
 import type { LoopPoint } from './lib/playbackLoop';
 import type { Line, SongInfo } from './lib/lrc';
 import { addLine, clearStamps, compactLyrics, formatStamp, getOffset, isBlankLine, parseLine, removeBlankLines, removeLine, serialize, shiftLine, writeSongInfo } from './lib/lrc';
-import { Button, DialogError, TimeAdjustButtons } from './components/UiControls';
+import { Button, DialogError, TimeAdjustButtons, WindowCloseButton } from './components/UiControls';
 
-type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'clear' | 'clear-translations' | 'recognition' | 'translation' | 'update' | null;
+type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'about' | 'clear' | 'clear-translations' | 'recognition' | 'translation' | 'update';
 interface LoopSelection { first: LoopPoint; last?: LoopPoint }
 const shortcuts = [
   ['S / ↓', '標記目前歌詞時間'],
@@ -56,8 +57,8 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [update, setUpdate] = useState<UpdateStatus>({ status: 'idle' });
   const [updatePrompt, setUpdatePrompt] = useState<{ version: string; notes: string } | null>(null);
-  const [dialog, setDialog] = useState<Dialog>(null);
-  const [fromTools, setFromTools] = useState(false);
+  const [desktopPrompt, setDesktopPrompt] = useState<DesktopPrompt | null>(null);
+  const { dialog, open: openDialog, close: goBack, dismissAll: dismissDialogs } = useDialogLifecycle<Dialog>();
   const [draft, setDraft] = useState('');
   const [dialogError, setDialogError] = useState('');
   const [autoAdvance, setAutoAdvance] = useState(true);
@@ -117,6 +118,8 @@ export default function App() {
   const maximizeLabel = maximized ? '還原視窗' : '最大化';
   const encodingLabel = doc.format.encoding.toUpperCase() + (doc.format.bom ? ' BOM' : '');
 
+  useLayoutEffect(() => window.desktop?.onPrompt?.(setDesktopPrompt), []);
+
   useEffect(() => {
     if (loadingDraft || typeof window.desktop?.onUpdateStatus !== 'function') return;
     const unsubscribe = window.desktop.onUpdateStatus(setUpdate);
@@ -128,9 +131,8 @@ export default function App() {
     if (update.status !== 'available' || update.latest === updatePrompt?.version || busy || lock.current ||
         (dialog !== null && dialog !== 'tools')) return;
     setUpdatePrompt({ version: update.latest, notes: update.notes || '' });
-    setFromTools(dialog === 'tools');
-    setDialog('update');
-  }, [update, busy, dialog, updatePrompt]);
+    openDialog('update');
+  }, [update, busy, dialog, updatePrompt, openDialog]);
 
   useEffect(() => {
     if (!window.desktop?.recoverDraft) return;
@@ -180,7 +182,7 @@ export default function App() {
   }, [loadingDraft, dirty, writeRecovery, report]);
 
   useEffect(() => {
-    document.title = (dirty ? '● ' : '') + fileName + ' — LRCEdit';
+    document.title = (dirty ? '● ' : '') + fileName + ' — LRCraft';
   }, [dirty, fileName]);
 
   useLayoutEffect(() => { window.desktop?.setDirty(dirty); }, [dirty]);
@@ -239,14 +241,14 @@ export default function App() {
     doc.markSaved(result.value, text);
     if (result.value.audioSaved !== true) {
       setAudioSaveFailed(true);
-      setError(result.value.warning || '歌詞已儲存，但桌面程式尚未支援儲存音訊位置。請完整關閉並重新開啟 LRCEdit，再按儲存。');
+      setError(result.value.warning || '歌詞已儲存，但桌面程式尚未支援儲存音訊位置。請完整關閉並重新開啟 LRCraft，再按儲存。');
       return false;
     }
     setSavedAudioUrl(audioUrl);
     setAudioSaveFailed(false);
     if (result.value.format.encoding !== format.encoding || result.value.format.bom !== format.bom) {
       doc.setFormat(format);
-      throw new Error('歌詞文字已儲存，但桌面程式尚未套用所選編碼。請完整關閉並重新開啟 LRCEdit 後再儲存。');
+      throw new Error('歌詞文字已儲存，但桌面程式尚未套用所選編碼。請完整關閉並重新開啟 LRCraft 後再儲存。');
     }
     setNotice('已儲存 ' + result.value.name);
     if (result.value.warning) setError(result.value.warning);
@@ -290,7 +292,7 @@ export default function App() {
     setAudioSaveFailed(false);
     sync.reset();
     setSelected('');
-    setDialog(null);
+    dismissDialogs();
     audio.clear();
     if (all) {
       audio.setRate(1);
@@ -302,7 +304,7 @@ export default function App() {
 
   const openAudio = (file?: File) => run(async () => {
     if (file && typeof window.desktop.openDroppedAudio !== 'function') {
-      throw new Error('音訊拖放功能尚未載入。請先儲存歌詞，再完整關閉並重新開啟 LRCEdit；重新整理畫面不會更新桌面橋接。');
+      throw new Error('音訊拖放功能尚未載入。請先儲存歌詞，再完整關閉並重新開啟 LRCraft；重新整理畫面不會更新桌面橋接。');
     }
     audio.element.current?.pause();
     const result = file ? await window.desktop.openDroppedAudio(file) : await window.desktop.openAudio();
@@ -317,7 +319,7 @@ export default function App() {
     try {
       const result = await window.desktop[action]();
       setUpdate(result.ok ? result.value : { status: 'error', message: result.error });
-    } catch { setUpdate({ status: 'error', message: '無法處理更新。請重新開啟 LRCEdit 後再試。' }); }
+    } catch { setUpdate({ status: 'error', message: '無法處理更新。請重新開啟 LRCraft 後再試。' }); }
   };
   const installUpdate = () => void run(async () => { if (await canLeave(true)) await requestUpdate('installUpdate'); });
 
@@ -407,7 +409,7 @@ export default function App() {
     if (busy || lock.current || !translationCount) return;
     doc.update(lines => lines.map(line => line.translation ? { ...line, translation: undefined } : line));
     setNotice(`已刪除 ${translationCount} 行譯文，可使用復原還原`);
-    setDialog(null);
+    dismissDialogs();
   };
   const insert = () => {
     if (lock.current) return;
@@ -478,23 +480,22 @@ export default function App() {
     setAutoAdvance(enabled);
     editor.current?.focus({ preventScroll: true });
   };
-  const showDialog = (kind: Dialog, id?: string) => {
+  const showDialog = (kind: Dialog, { id, root = false }: { id?: string; root?: boolean } = {}) => {
     doc.breakGroup();
     setDialogError('');
-    setFromTools(dialog === 'tools' && (kind === 'info' || kind === 'help'));
     if (id) setSelected(id);
     setDraft(kind === 'time' ? rows.find(row => row.id === id)?.parsed.prefix || '' : '');
     audio.element.current?.pause();
-    setDialog(kind);
+    openDialog(kind, root ? 'root' : 'child');
   };
   const closeDialog = () => {
     if (busy) return;
-    if (fromTools && (dialog === 'info' || dialog === 'help' || dialog === 'update')) showDialog('tools');
-    else setDialog(null);
+    setDialogError('');
+    goBack();
   };
   const applyInfo = (info: SongInfo) => {
     applyLines(writeSongInfo(doc.lines, info), '已更新歌曲資訊');
-    setDialog(null);
+    dismissDialogs();
   };
   const applyDraft = () => {
     if (dialog === 'time') {
@@ -506,7 +507,7 @@ export default function App() {
       applyLines(doc.lines.map(line => line.id === selectedId
         ? { ...line, raw: draft + parseLine(line.raw).text, timingReview: undefined }
         : line), '已更新時間軸');
-      setDialog(null);
+      dismissDialogs();
     } else if (dialog === 'paste') {
       void run(async () => {
         if (!await canLeave()) return;
@@ -514,7 +515,7 @@ export default function App() {
         stopLoop();
         sync.reset();
         setSelected('');
-        setDialog(null);
+        dismissDialogs();
         setNotice('已匯入文字，請儲存為新的歌詞檔');
       });
     }
@@ -565,8 +566,8 @@ export default function App() {
       <main className="workspace" ref={editor} tabIndex={-1}>
         <header className={`workspace-header${controlWindow ? ' custom-titlebar' : ''}`}>
           <div className="document-title">
-            <img className="app-logo" src="./branding/lrc-editor-256.png" width="24" height="24" alt="" aria-hidden="true" />
-            <strong>LRCEdit</strong><span className="document-divider" aria-hidden="true" />
+            <img className="app-logo" src="./branding/lrcraft.svg" width="91" height="22" alt="LRCraft" />
+            <span className="document-divider" aria-hidden="true" />
             <span className="document-name" title={doc.file?.path || fileName}>{fileName}</span>
             {dirty && <span className="dirty-dot" role="img" aria-label="尚未儲存" title="尚未儲存">●</span>}
           </div>
@@ -592,7 +593,7 @@ export default function App() {
             <Button type="button" className="window-control" aria-label={maximizeLabel} title={maximizeLabel} onClick={() => controlWindow('toggle-maximize')}>
               {maximized ? <Copy size={13} /> : <Square size={13} />}
             </Button>
-            <Button type="button" className="window-control window-control-close" aria-label="關閉視窗" title="關閉視窗" onClick={() => controlWindow('close')}><X size={16} /></Button>
+            <WindowCloseButton onClick={() => controlWindow('close')} />
           </div>}
         </header>
 
@@ -627,7 +628,7 @@ export default function App() {
             playingId={audio.playing ? current?.id : undefined} follow={autoAdvance && !pickingLoop} busy={busy} canSeek={audio.ready}
             canRemoveBlank={canRemoveBlank} hasTranslations={translationCount > 0}
             select={id => { doc.breakGroup(); setSelected(id); }} change={change} changeTranslation={changeTranslation}
-            separateTranslation={separateTranslation} removeTranslations={() => showDialog('clear-translations')} editTime={id => showDialog('time', id)}
+            separateTranslation={separateTranslation} removeTranslations={() => showDialog('clear-translations')} editTime={id => showDialog('time', { id })}
             seek={seekLine} insert={insert} remove={remove} removeBlank={removeBlank} breakGroup={doc.breakGroup} report={report} />
         </div>
 
@@ -639,7 +640,7 @@ export default function App() {
       </main>
 
       {dialog === 'update' && updatePrompt && (
-        <Modal className="update-prompt" title="發現新版" description={`LRCEdit ${updatePrompt.version} 已發行`} onClose={closeDialog}>
+        <Modal className="update-prompt" title="發現新版" description={`LRCraft ${updatePrompt.version} 已發行`} onClose={closeDialog}>
           <section className="update-notes" aria-labelledby="update-notes-title">
             <h3 id="update-notes-title">更新說明</h3>
             <p className="update-notes-content" tabIndex={updatePrompt.notes ? 0 : undefined}>
@@ -648,33 +649,45 @@ export default function App() {
           </section>
           <ModalActions>
             <Button variant="secondary" onClick={closeDialog}>稍後</Button>
-            <Button variant="primary" onClick={() => showDialog('tools')}>查看更新</Button>
+            <Button variant="primary" onClick={() => showDialog('tools', { root: true })}>查看更新</Button>
           </ModalActions>
         </Modal>
       )}
       {dialog === 'info' && <SongInfoDialog lines={doc.lines} metadata={audio.file?.metadata} apply={applyInfo} close={closeDialog} />}
       {dialog === 'translation' && <TranslationWorkspace lines={doc.lines} getRevision={doc.getRevision}
-        apply={next => { applyLines(next, '已套用翻譯歌詞，可使用復原還原'); setDialog(null); }}
+        apply={next => { applyLines(next, '已套用翻譯歌詞，可使用復原還原'); dismissDialogs(); }}
         commit={(next, revision) => {
           if (lock.current || doc.getRevision() !== revision) return false;
           doc.update(() => next);
           setNotice('已套用 Gemini 翻譯，時間軸保留。可用 Ctrl Z 復原');
           return true;
-        }} close={() => setDialog(null)} />}
+        }} close={closeDialog} />}
       {dialog === 'recognition' && audio.file && <RecognitionDialog audio={audio.file} lines={doc.lines}
-        apply={next => { applyLines(next, '已用預覽結果覆蓋歌詞，可使用復原還原'); setDialog(null); }} close={() => setDialog(null)} />}
+        apply={next => { applyLines(next, '已用預覽結果覆蓋歌詞，可使用復原還原'); dismissDialogs(); }} close={closeDialog} />}
       {dialog === 'tools' && (
         <ToolsDialog format={doc.format} busy={busy} timed={timed} canCompact={compacted.length < doc.lines.length} error={dialogError}
           update={update} checkUpdate={() => void requestUpdate('checkForUpdate')}
           downloadUpdate={() => void requestUpdate('downloadUpdate')} installUpdate={installUpdate}
-          setFormat={doc.setFormat} shift={shiftAll} compact={() => { applyLines(compacted, '已精簡重複歌詞，可使用復原還原'); setDialog(null); }}
-          showInfo={() => showDialog('info')} showHelp={() => showDialog('help')} clear={() => showDialog('clear')}
-          reset={() => void newDocument(true)} close={() => { if (!busy) setDialog(null); }} />
+          setFormat={doc.setFormat} shift={shiftAll} compact={() => { applyLines(compacted, '已精簡重複歌詞，可使用復原還原'); dismissDialogs(); }}
+          showInfo={() => showDialog('info')} showHelp={() => showDialog('help')} showAbout={() => showDialog('about')} clear={() => showDialog('clear')}
+          reset={() => void newDocument(true)} close={closeDialog} />
+      )}
+      {dialog === 'about' && (
+        <Modal title="關於 LRCraft" onClose={closeDialog}>
+          <div className="about-brand">
+            <img src="./branding/lrcraft.svg" width="220" height="53" alt="LRCraft" />
+            <h3>智慧歌詞編輯器</h3>
+            <p>精準對軸，打造每一句歌詞。</p>
+            <p>整合歌詞編輯、音訊同步、AI 智慧對軸、AI 翻譯及雙語校對的 Windows 桌面應用程式。</p>
+            <p lang="en">Intelligent Lyrics Editor · Craft Your Lyrics.</p>
+          </div>
+          <ModalActions><ModalCloseButton onClick={closeDialog} /></ModalActions>
+        </Modal>
       )}
       {dialog === 'clear' && (
         <ConfirmModal title="清除時間標記？" description="保留歌詞文字、空白行與中繼標籤，只移除可辨識的行首時間軸；此操作可復原。"
-          action="清除時間標記" onClose={() => setDialog(null)}
-          onConfirm={() => { applyLines(clearStamps(doc.lines), '已清除時間標記，可使用復原還原'); setDialog(null); }} />
+          action="清除時間標記" onClose={closeDialog}
+          onConfirm={() => { applyLines(clearStamps(doc.lines), '已清除時間標記，可使用復原還原'); dismissDialogs(); }} />
       )}
       {dialog === 'clear-translations' && (
         <ConfirmModal title="刪除全部譯文？" description={`將刪除目前歌詞檔的 ${translationCount} 行譯文，保留原文與時間軸，可使用復原還原`}
@@ -689,7 +702,7 @@ export default function App() {
           {dialog === 'help' ? (
             <>
               <div className="shortcut-list">{shortcuts.map(([key, description]) => <div key={key}><span>{description}</span><kbd>{key}</kbd></div>)}</div>
-              <ModalActions><Button variant="primary" onClick={closeDialog}>知道了</Button></ModalActions>
+              <ModalActions><ModalCloseButton onClick={closeDialog} /></ModalActions>
             </>
           ) : (
             <>
@@ -708,11 +721,15 @@ export default function App() {
                 </>
               )}
               {dialogError && <DialogError>{dialogError}</DialogError>}
-              <ModalActions><Button variant="secondary" disabled={busy} onClick={() => setDialog(null)}>取消</Button><Button variant="primary" disabled={busy || (dialog === 'paste' && !draft)} onClick={applyDraft}>套用</Button></ModalActions>
+              <ModalActions><Button variant="secondary" disabled={busy} onClick={closeDialog}>取消</Button><Button variant="primary" disabled={busy || (dialog === 'paste' && !draft)} onClick={applyDraft}>套用</Button></ModalActions>
             </>
           )}
         </Modal>
       )}
+      {desktopPrompt && <DesktopPromptModal key={desktopPrompt.id} prompt={desktopPrompt} answer={(index, filename) => {
+        setDesktopPrompt(null);
+        window.desktop.answerPrompt?.(desktopPrompt.id, index, filename);
+      }} />}
     </div>
   );
 }

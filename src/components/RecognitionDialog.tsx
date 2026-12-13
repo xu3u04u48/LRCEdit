@@ -4,7 +4,7 @@ import type { Line } from '../lib/lrc';
 import { getOffset, parseLine, serialize } from '../lib/lrc';
 import { alignmentLines } from '../lib/recognition';
 import type { AudioFile, RecognitionDevice, RecognitionProgress, RecognitionResult, RecognitionStatus } from '../desktop';
-import { Modal, ModalActions } from './Modal';
+import { Modal, ModalActions, ModalCloseButton } from './Modal';
 import { AiInputSummary, Button, CancelOperationButton, DialogError, LyricsPreview, LyricsResult, ProgressBar, SelectField } from './UiControls';
 import { DeviceSelect, megabytes, ModelSetup } from './ModelControls';
 
@@ -125,7 +125,7 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
 
   return (
     <Modal title="AI智慧對軸" description="完成對軸後預覽結果，再覆蓋編輯區歌詞。" onClose={() => working ? void cancel(true) : close()}>
-      <AiInputSummary icon={<Sparkles size={18} />} text={audio.name} title={audio.name} service="本機離線對時" />
+      <AiInputSummary icon={<Sparkles size={18} />} text={audio.name} title={audio.name} service="本機離線對軸" />
       <div className="alignment-summary">現有歌詞 {source.length} 行 · 文字與行序保留</div>
       <fieldset className="recognition-options" disabled={working || !status}>
         <DeviceSelect value={device} options={status?.engines} fallback="NVIDIA GPU"
@@ -144,9 +144,9 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
       {status && !status.ffmpegAvailable && <div className="recognition-setup">
         <div><strong>對軸需要 FFmpeg</strong>
           <p>{status.ffmpegDownloadSize ? `從 Gyan.dev 下載 Windows 版（約 ${megabytes(status.ffmpegDownloadSize)} MB），安裝後可直接對軸。`
-            : '請完整重開新版 LRCEdit，讓 App 內下載功能載入。'}</p>
+            : '請完整重開新版 LRCraft，讓 App 內下載功能載入。'}</p>
         </div>
-        {status.ffmpegDownloadSize && <Button variant="secondary" disabled={working}
+        {status.ffmpegDownloadSize && <Button variant="primary" disabled={working}
           onClick={() => void perform('ffmpeg')}><Download size={16} />下載 FFmpeg</Button>}
       </div>}
       {progress && <div className="recognition-progress" role="status" aria-live="polite"><span>{progress.message}</span>{progress.percent !== null && <span>{progress.percent}%</span>}
@@ -167,8 +167,8 @@ export function RecognitionDialog({ audio, lines, apply, close }: Props) {
       </LyricsResult>}
       <ModalActions>
         {working ? <CancelOperationButton canceling={canceling} onClick={() => void cancel()} />
-          : <Button variant="secondary" onClick={close}>關閉</Button>}
-        <Button variant="secondary" disabled={working || !installed || !status?.ffmpegAvailable || !source.length} onClick={() => void perform('align')}>{working ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}{result ? '重新對軸' : '開始對軸'}</Button>
+          : <ModalCloseButton variant="secondary" onClick={close} />}
+        <Button variant="primary" disabled={working || !installed || !status?.ffmpegAvailable || !source.length} onClick={() => void perform('align')}>{working ? <LoaderCircle size={16} className="spin" /> : <Sparkles size={16} />}{result ? '重新對軸' : '開始對軸'}</Button>
         {result && <Button variant="primary" title="以預覽結果取代編輯區整份歌詞，可復原" disabled={working || changed === 0} onClick={() => apply(preview)}>覆蓋歌詞</Button>}
       </ModalActions>
     </Modal>
