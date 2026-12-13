@@ -2,9 +2,10 @@ const { createHash } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const { unlink } = require('node:fs/promises');
 
-const releaseRoot = 'https://github.com/xu3u04u48/LRCEdit/releases';
-const releasesUrl = releaseRoot + '/latest';
-const latestReleaseApi = 'https://api.github.com/repos/xu3u04u48/LRCEdit/releases/latest';
+const owner = 'xu3u04u48';
+const preferredRepo = 'LRCraft';
+const legacyRepo = 'LRCEdit';
+const releaseRoot = repo => `https://github.com/${owner}/${repo}/releases`;
 const sha512Pattern = /^[A-Za-z0-9+/]{86}==$/;
 
 function versionParts(version) {
@@ -56,17 +57,24 @@ async function verifyInstaller(installer, file) {
 async function checkForUpdate(current) {
   if (!versionParts(current)) throw new Error('無法辨識目前的 LRCraft 版本。');
   const signal = AbortSignal.timeout(10000);
+  const request = repo => fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'LRCraft',
+      'X-GitHub-Api-Version': '2022-11-28'
+    },
+    redirect: 'error',
+    signal
+  });
+  let repo = preferredRepo;
   let response;
   try {
-    response = await fetch(latestReleaseApi, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'LRCraft',
-        'X-GitHub-Api-Version': '2022-11-28'
-      },
-      redirect: 'error',
-      signal
-    });
+    response = await request(repo);
+    // Keep the current repository usable until its new name is live.
+    if (response.status === 404) {
+      repo = legacyRepo;
+      response = await request(repo);
+    }
   } catch {
     throw new Error(signal.aborted ? '檢查更新逾時。' : '無法連線到 GitHub。');
   }
@@ -79,13 +87,14 @@ async function checkForUpdate(current) {
   let release;
   try { release = await response.json(); }
   catch { throw new Error(signal.aborted ? '檢查更新逾時。' : '無法讀取 GitHub 發行資訊。'); }
-  return releaseUpdate(current, release);
+  return { repo, update: releaseUpdate(current, release) };
 }
 
 function createUpdates({ enabled, version, notify, setClosing }) {
   const updater = enabled ? require('electron-updater').autoUpdater : null;
   let state = { status: 'idle' };
   let release;
+  let sourceRepo = legacyRepo;
   let installerFile;
   let started = false;
   const setStatus = next => { state = next; notify(next); return next; };
@@ -113,12 +122,15 @@ function createUpdates({ enabled, version, notify, setClosing }) {
   }
 
   return {
+    releasesUrl: () => `${releaseRoot(sourceRepo)}/latest`,
     async check(automatic = false) {
       if ((automatic && (!updater || started)) || ['checking', 'downloading', 'ready', 'installing'].includes(state.status)) return state;
       started = true;
       setStatus({ status: 'checking' });
       try {
-        release = await checkForUpdate(version());
+        const result = await checkForUpdate(version());
+        sourceRepo = result.repo;
+        release = result.update;
         return release ? available() : setStatus({ status: 'current' });
       } catch (error) {
         return setStatus({ status: 'error', message: error.message });
@@ -128,7 +140,7 @@ function createUpdates({ enabled, version, notify, setClosing }) {
       if (state.status !== 'available' || !state.canDownload) return state;
       setStatus({ status: 'downloading', latest: release.version, percent: 0 });
       try {
-        updater.setFeedURL({ provider: 'generic', url: `${releaseRoot}/download/v${release.version}/`, useMultipleRangeRequest: false });
+        updater.setFeedURL({ provider: 'generic', url: `${releaseRoot(sourceRepo)}/download/v${release.version}/`, useMultipleRangeRequest: false });
         const result = await updater.checkForUpdates();
         const file = updateFile(release, result?.updateInfo);
         if (!file) {
@@ -168,4 +180,4 @@ function createUpdates({ enabled, version, notify, setClosing }) {
   };
 }
 
-module.exports = { createUpdates, releasesUrl, releaseUpdate, updateFile, verifyInstaller };
+module.exports = { createUpdates, releaseUpdate, updateFile, verifyInstaller };

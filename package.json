@@ -39,7 +39,7 @@
     "files": ["dist/**/*", "electron/**/*", "package.json"],
     "asar": true,
     "win": { "target": "nsis", "icon": "electron/assets/lrcraft.ico" },
-    "publish": { "provider": "github", "owner": "xu3u04u48", "repo": "LRCEdit" },
+    "publish": { "provider": "github", "owner": "xu3u04u48", "repo": "LRCraft" },
     "nsis": {
       "artifactName": "LRCEdit.Setup.${version}.${ext}",
       "include": "build/installer.nsh",
