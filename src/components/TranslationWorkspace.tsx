@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { TranslationMode } from '../desktop';
@@ -73,28 +74,28 @@ export function TranslationWorkspace({ lines, getRevision, commit, apply, close 
     document.getElementById(`translation-tab-${next}`)?.focus();
   };
   return <TranslationHost.Provider value={host}>
-    <Modal className="translation-modal" title="AI翻譯" description="保留原時間軸，校對譯文後再套用。"
+    <Modal className="translation-modal" title={t('AI翻譯')} description={t('保留原時間軸，校對譯文後再套用。')}
       onClose={() => (handlers.current[tab] ?? close)()}>
       <div className="translation-navigation">
-        <div className="translation-tabs" role="tablist" aria-label="翻譯方式">
+        <div className="translation-tabs" role="tablist" aria-label={t('翻譯方式')}>
           {providers.map(provider => <Button key={provider} id={`translation-tab-${provider}`} role="tab"
             aria-selected={tab === provider} aria-controls={`translation-panel-${provider}`} tabIndex={tab === provider ? 0 : -1}
-            disabled={locked} title={locked ? '請先完成目前載入或翻譯作業，或取消作業後切換' : undefined}
-            onClick={() => choose(provider)} onKeyDown={keyDown}>{names[provider]}</Button>)}
+            disabled={locked} title={locked ? t('請先完成目前載入或翻譯作業，或取消作業後切換') : undefined}
+            onClick={() => choose(provider)} onKeyDown={keyDown}>{t(names[provider])}</Button>)}
         </div>
       </div>
-      <div className="translation-common-settings" role="group" aria-label="共用翻譯設定">
-        <SelectField label="翻譯成" value={target} disabled={locked} onChange={event => setTarget(event.target.value)}>
-          <option value="zh-TW">台灣繁體中文</option><option value="zh-CN">簡體中文</option><option value="ja">日文</option>
-          <option value="en">英文</option><option value="ko">韓文</option>
+      <div className="translation-common-settings" role="group" aria-label={t('共用翻譯設定')}>
+        <SelectField label={t('翻譯成')} value={target} disabled={locked} onChange={event => setTarget(event.target.value)}>
+          <option value="zh-TW">{t('台灣繁體中文')}</option><option value="zh-CN">{t('簡體中文')}</option><option value="ja">{t('日文')}</option>
+          <option value="en">{t('英文')}</option><option value="ko">{t('韓文')}</option>
         </SelectField>
-        <SelectField label="套用方式" value={mode} disabled={locked} onChange={event => setMode(event.target.value as TranslationMode)}>
-          <option value="bilingual">原文 (譯文)</option><option value="replace">以譯文取代原文</option>
+        <SelectField label={t('套用方式')} value={mode} disabled={locked} onChange={event => setMode(event.target.value as TranslationMode)}>
+          <option value="bilingual">{t('原文 (譯文)')}</option><option value="replace">{t('以譯文取代原文')}</option>
         </SelectField>
         {inlineCount > 0 && <label className="advance-label translation-inline-option">
           <input type="checkbox" checked={useInlineTranslations} disabled={locked}
             onChange={event => setUseInlineTranslations(event.target.checked)} />
-          將 {inlineCount} 行的行尾括號內容視為舊譯文
+          {t('將 {0} 行的行尾括號內容視為舊譯文', inlineCount)}
         </label>}
       </div>
       <div className="translation-tab-panel" id="translation-panel-qwen" role="tabpanel" aria-labelledby="translation-tab-qwen" hidden={tab !== 'qwen'}>

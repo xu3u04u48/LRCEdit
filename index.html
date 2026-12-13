@@ -6,10 +6,24 @@
     <meta http-equiv="Content-Security-Policy" content="__CSP__" />
     <link rel="icon" type="image/png" href="./branding/lrcraft-64.png" />
     <title>LRCraft</title>
+    <style>
+      html { background: #f5f5f6; }
+      #startup-brand {
+        position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; pointer-events: none;
+        background: #f5f5f6; transition: opacity 340ms ease-in-out 280ms, visibility 0s 620ms;
+      }
+      #startup-brand img { width: clamp(180px, 36vmin, 268px); height: auto; animation: startup-fade-in 280ms ease-out both; }
+      #startup-brand.ready { opacity: 0; visibility: hidden; }
+      @keyframes startup-fade-in { from { opacity: 0; } to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        #startup-brand { transition: none; }
+        #startup-brand img { animation: none; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
-    <div class="startup-brand" hidden aria-hidden="true">
+    <div id="startup-brand" aria-hidden="true">
       <img src="./branding/lrcraft.svg" width="268" height="64" alt="" draggable="false" fetchpriority="high" />
     </div>
     <script type="module" src="/src/main.tsx"></script>

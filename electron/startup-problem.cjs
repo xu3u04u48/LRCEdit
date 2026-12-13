@@ -1,9 +1,11 @@
 const { BrowserWindow } = require('electron');
 const path = require('node:path');
+const { translate } = require('./i18n/locale.cjs');
 
 const escapeHtml = text => String(text).replace(/[&<>]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character]);
 
-async function showStartupProblem({ title, detail }, editor) {
+async function showStartupProblem({ title, detail }, editor, language) {
+  title = translate(language, title);
   const alert = new BrowserWindow({
     title, width: 500, height: 320, frame: false, show: false, resizable: false, maximizable: false,
     backgroundColor: '#f5f5f6', icon: path.join(__dirname, 'assets/lrcraft.ico'),
@@ -22,7 +24,7 @@ async function showStartupProblem({ title, detail }, editor) {
   });
   if (editor && !editor.isDestroyed()) editor.destroy();
 
-  const html = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
+  const html = `<!doctype html><html lang="${language}"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
 <title>${escapeHtml(title)}</title>
 <style>
@@ -39,9 +41,9 @@ a:focus-visible { outline: 2px solid #007fa8; outline-offset: 2px }
 .done { justify-self: end; border-radius: 5px; padding: 8px 18px; background: #007fa8; color: white }
 .done:hover { background: #006b8e }
 </style>
-<header><h1>${escapeHtml(title)}</h1><a class="close" href="about:blank" aria-label="關閉視窗">×</a></header>
+<header><h1>${escapeHtml(title)}</h1><a class="close" href="about:blank" aria-label="${escapeHtml(translate(language, '關閉視窗'))}">×</a></header>
 <p>${escapeHtml(detail)}</p>
-<a class="done" href="about:blank">關閉</a></html>`;
+<a class="done" href="about:blank">${escapeHtml(translate(language, '關閉'))}</a></html>`;
   try {
     await alert.loadURL(`data:text/html;charset=utf-8;base64,${Buffer.from(html, 'utf8').toString('base64')}`);
     alert.show();

@@ -1,3 +1,4 @@
+import { desktopText, t, useUiLanguage } from './i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import type { DesktopPrompt, DraftSnapshot, UpdateStatus } from './desktop';
@@ -38,6 +39,7 @@ const shortcuts = [
 ];
 
 export default function App() {
+  const uiLanguage = useUiLanguage();
   const doc = useDocument();
   const editor = useRef<HTMLElement>(null);
   const lock = useRef(false);
@@ -55,6 +57,7 @@ export default function App() {
   const [maximized, setMaximized] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  useEffect(() => { setNotice(''); }, [uiLanguage]);
   const [update, setUpdate] = useState<UpdateStatus>({ status: 'idle' });
   const [updatePrompt, setUpdatePrompt] = useState<{ version: string; notes: string } | null>(null);
   const [desktopPrompt, setDesktopPrompt] = useState<DesktopPrompt | null>(null);
@@ -69,7 +72,7 @@ export default function App() {
   const clearLoopSelection = useCallback(() => setLoop(null), []);
   const audio = useAudio(report, clearLoopSelection);
   const audioUrl = audio.file?.url || null;
-  const fileName = doc.file?.name || (audio.file ? audio.file.name.replace(/\.[^.]+$/, '') + '.lrc' : '未命名.lrc');
+  const fileName = doc.file?.name || (audio.file ? audio.file.name.replace(/\.[^.]+$/, '') + '.lrc' : t('未命名.lrc'));
   const dirty = doc.dirty || audioUrl !== savedAudioUrl || audioSaveFailed;
   const snapshot = useMemo<DraftSnapshot | null>(() => dirty ? {
     id: doc.file?.id || null, text: doc.text, format: doc.format, audioUrl, translations: geminiRecords(doc.lines), timingReviews: doc.timingReviews
@@ -96,7 +99,7 @@ export default function App() {
     rows.slice(loopFirstIndex, loopLastIndex + 1).map(row => row.id)), [loopFirstIndex, loopLastIndex, rows]);
   const canLoop = !busy && audio.ready && selectedRow.parsed.stamps.length > 0;
   const loopDescription = loopBounds ? `A ${formatStamp(loopBounds.start, 3).slice(1, -1)} → B ${formatStamp(loopBounds.end, 3).slice(1, -1)}` :
-    pickingLoop ? `起點為第 ${loopFirstIndex + 1} 行，可改設起點或選取同一行及之後的終點` : '';
+    pickingLoop ? t('起點為第 {0} 行，可改設起點或選取同一行及之後的終點', loopFirstIndex + 1) : '';
   const currentIndex = useMemo(() => {
     let low = 0;
     let high = timeline.length;
@@ -115,9 +118,12 @@ export default function App() {
   const active = useMemo(() => new Set(current ? timeline.filter(item => item.time === current.time).map(item => item.id) : []), [timeline, current]);
   const unavailable = !window.desktop;
   const controlWindow = window.desktop?.controlWindow;
-  const maximizeLabel = maximized ? '還原視窗' : '最大化';
+  const maximizeLabel = maximized ? t('還原視窗') : t('最大化');
   const encodingLabel = doc.format.encoding.toUpperCase() + (doc.format.bom ? ' BOM' : '');
 
+  useLayoutEffect(() => {
+    document.getElementById('startup-brand')?.classList.add('ready');
+  }, []);
   useLayoutEffect(() => window.desktop?.onPrompt?.(setDesktopPrompt), []);
 
   useEffect(() => {
@@ -140,15 +146,15 @@ export default function App() {
     recovery.current ??= window.desktop.recoverDraft();
     void recovery.current.then(result => {
       if (!active) return;
-      if (!result.ok) { setError('無法讀取本機草稿：' + result.error); return; }
+      if (!result.ok) { setError(t('無法讀取本機草稿：') + result.error); return; }
       if (!result.value) return;
       const { text, file, translations, timingReviews, format, audio: linkedAudio, warning } = result.value;
       doc.reset(text, file, false, { translations, timingReviews, draftFormat: format });
       if (linkedAudio) audio.load(linkedAudio);
-      setNotice('已復原本機草稿，尚未儲存至歌詞檔');
+      setNotice(t('已復原本機草稿，尚未儲存至歌詞檔'));
       if (warning) setError(warning);
     }).catch(() => {
-      if (active) setError('無法讀取本機草稿。');
+      if (active) setError(t('無法讀取本機草稿。'));
     }).finally(() => { if (active) setLoadingDraft(false); });
     return () => { active = false; };
   }, []);
@@ -162,7 +168,7 @@ export default function App() {
     latestDraft.current = snapshot;
     if (!loadingDraft && !snapshot && attemptedDraft.current && typeof window.desktop?.writeDraft === 'function') {
       attemptedDraft.current = null;
-      void writeRecovery(null).catch(() => report('無法清除本機草稿。'));
+      void writeRecovery(null).catch(() => report(t('無法清除本機草稿。')));
     }
   }, [snapshot, loadingDraft, writeRecovery, report]);
 
@@ -173,8 +179,8 @@ export default function App() {
       if (lock.current || draftWriting.current || !value || value === attemptedDraft.current) return;
       attemptedDraft.current = value;
       draftWriting.current = true;
-      void writeRecovery(value).catch(cause => report('無法備份本機草稿：' +
-        (cause instanceof Error ? cause.message : '請確認本機資料夾可寫入。'))).finally(() => { draftWriting.current = false; });
+      void writeRecovery(value).catch(cause => report(t('無法備份本機草稿：') +
+        (cause instanceof Error ? cause.message : t('請確認本機資料夾可寫入。')))).finally(() => { draftWriting.current = false; });
     };
     backup();
     const interval = window.setInterval(backup, 750);
@@ -193,7 +199,7 @@ export default function App() {
     if (!audio.ready || !valid) {
       if (loop.last) audio.element.current?.pause();
       clearLoopSelection();
-      setNotice('循環範圍已失效。請重新選取有時間軸的歌詞。');
+      setNotice(t('循環範圍已失效。請重新選取有時間軸的歌詞。'));
     }
   }, [audio.setLoop, audio.element, audio.ready, audio.duration, clearLoopSelection, loop, loopBounds, timeline]);
   useEffect(() => window.desktop?.onWindowMaximized?.(setMaximized), []);
@@ -222,7 +228,7 @@ export default function App() {
     setNotice('');
     try { await action(); }
     catch (cause) {
-      const message = cause instanceof Error ? cause.message : '操作失敗，編輯內容仍保留。';
+      const message = cause instanceof Error ? cause.message : t('操作失敗，編輯內容仍保留。');
       setError(message);
       if (dialog) setDialogError(message);
     } finally {
@@ -241,16 +247,16 @@ export default function App() {
     doc.markSaved(result.value, text);
     if (result.value.audioSaved !== true) {
       setAudioSaveFailed(true);
-      setError(result.value.warning || '歌詞已儲存，但桌面程式尚未支援儲存音訊位置。請完整關閉並重新開啟 LRCraft，再按儲存。');
+      setError(result.value.warning || t('歌詞已儲存，但桌面程式尚未支援儲存音訊位置。請完整關閉並重新開啟 LRCraft，再按儲存。'));
       return false;
     }
     setSavedAudioUrl(audioUrl);
     setAudioSaveFailed(false);
     if (result.value.format.encoding !== format.encoding || result.value.format.bom !== format.bom) {
       doc.setFormat(format);
-      throw new Error('歌詞文字已儲存，但桌面程式尚未套用所選編碼。請完整關閉並重新開啟 LRCraft 後再儲存。');
+      throw new Error(t('歌詞文字已儲存，但桌面程式尚未套用所選編碼。請完整關閉並重新開啟 LRCraft 後再儲存。'));
     }
-    setNotice('已儲存 ' + result.value.name);
+    setNotice(t('已儲存 ') + result.value.name);
     if (result.value.warning) setError(result.value.warning);
     return true;
   };
@@ -267,10 +273,10 @@ export default function App() {
     return true;
   };
 
-  const openLyrics = () => run(async () => {
+  const openLyrics = (dropped?: File) => run(async () => {
     if (!await canLeave()) return;
-    audio.element.current?.pause();
-    const result = await window.desktop.openLyrics();
+    if (!dropped) audio.element.current?.pause();
+    const result = dropped ? await window.desktop.openDroppedLyrics(dropped) : await window.desktop.openLyrics();
     if (!result.ok) throw new Error(result.error);
     if (!result.value) return;
     const { text, audio: linkedAudio, translations, timingReviews, warning, ...file } = result.value;
@@ -281,7 +287,7 @@ export default function App() {
     setAudioSaveFailed(false);
     sync.reset();
     setSelected('');
-    setNotice('已開啟 ' + file.name);
+    setNotice(t('已開啟 ') + file.name);
     if (warning) setError(warning);
   });
 
@@ -299,15 +305,15 @@ export default function App() {
       audio.setVolume(0.8);
       setAutoAdvance(true);
     }
-    setNotice(all ? '已重設歌詞與音訊' : '已建立空白歌詞並清除音訊');
+    setNotice(all ? t('已重設歌詞與音訊') : t('已建立空白歌詞並清除音訊'));
   });
 
   const openAudio = (file?: File) => run(async () => {
     if (file && typeof window.desktop.openDroppedAudio !== 'function') {
-      throw new Error('音訊拖放功能尚未載入。請先儲存歌詞，再完整關閉並重新開啟 LRCraft；重新整理畫面不會更新桌面橋接。');
+      throw new Error(t('音訊拖放功能尚未載入。請先儲存歌詞，再完整關閉並重新開啟 LRCraft；重新整理畫面不會更新桌面橋接。'));
     }
-    audio.element.current?.pause();
-    const result = file ? await window.desktop.openDroppedAudio(file) : await window.desktop.openAudio();
+    const documentId = doc.file?.id ?? null;
+    const result = file ? await window.desktop.openDroppedAudio(file, documentId) : await window.desktop.openAudio(documentId);
     if (!result.ok) throw new Error(result.error);
     if (result.value) audio.load(result.value);
   });
@@ -319,7 +325,7 @@ export default function App() {
     try {
       const result = await window.desktop[action]();
       setUpdate(result.ok ? result.value : { status: 'error', message: result.error });
-    } catch { setUpdate({ status: 'error', message: '無法處理更新。請重新開啟 LRCraft 後再試。' }); }
+    } catch { setUpdate({ status: 'error', message: t('無法處理更新。請重新開啟 LRCraft 後再試。') }); }
   };
   const installUpdate = () => void run(async () => { if (await canLeave(true)) await requestUpdate('installUpdate'); });
 
@@ -341,15 +347,17 @@ export default function App() {
     event.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
     setDragging(allowed);
   };
-  const dropAudio = (event: DragEvent<HTMLDivElement>) => {
+  const dropFile = (event: DragEvent<HTMLDivElement>) => {
     if (!event.dataTransfer.types.includes('Files') && !event.dataTransfer.files.length) return;
     event.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
     if (lock.current || dialog || unavailable) return;
-    const files = Array.from(event.dataTransfer.files);
-    if (files.length !== 1) { setError('一次請拖入一個音訊檔案。'); return; }
-    void openAudio(files[0]);
+    const files = event.dataTransfer.files;
+    if (files.length !== 1) { setError(t('一次請拖入一個檔案。')); return; }
+    const file = files[0];
+    if (/\.lrc$/i.test(file.name)) void openLyrics(file);
+    else void openAudio(file);
   };
 
   const applyLines = (next: Line[], message: string) => {
@@ -371,7 +379,7 @@ export default function App() {
     if (translation?.source === row.parsed.text) {
       const parsed = parseLine(raw);
       if (translation.text.trim() && (parsed.kind === 'meta' || parsed.text.length > 2000 || raw.length > 10000)) {
-        report('有譯文的原文須為單行歌詞，最多 2000 字元');
+        report(t('有譯文的原文須為單行歌詞，最多 2000 字元'));
         return;
       }
       translation = { ...translation, source: parsed.text };
@@ -385,7 +393,7 @@ export default function App() {
     const separated = row && splitSavedTranslation(row);
     if (!separated) return false;
     doc.update(lines => lines.map(line => line === row ? separated : line));
-    setNotice('已分離原文與譯文，可使用復原還原');
+    setNotice(t('已分離原文與譯文，可使用復原還原'));
     return true;
   };
   const changeTranslation = (id: string, text: string) => {
@@ -394,11 +402,11 @@ export default function App() {
     const entry = row?.translation;
     if (!entry || entry.source !== row.parsed.text || entry.text === text) return;
     if (text.trim() && (row.parsed.text.length > 2000 || row.raw.length > 10000)) {
-      report('有譯文的原文最多 2000 字元');
+      report(t('有譯文的原文最多 2000 字元'));
       return;
     }
     if (text.trim() && !isTranslationText(text)) {
-      report('請輸入有效的單行譯文，最多 4000 字元');
+      report(t('請輸入有效的單行譯文，最多 4000 字元'));
       return;
     }
     doc.update(lines => lines.map(line => line.id === id && line.translation === entry
@@ -408,7 +416,7 @@ export default function App() {
   const removeTranslations = () => {
     if (busy || lock.current || !translationCount) return;
     doc.update(lines => lines.map(line => line.translation ? { ...line, translation: undefined } : line));
-    setNotice(`已刪除 ${translationCount} 行譯文，可使用復原還原`);
+    setNotice(t('已刪除 {0} 行譯文，可使用復原還原', translationCount));
     dismissDialogs();
   };
   const insert = () => {
@@ -417,12 +425,12 @@ export default function App() {
     doc.update(() => next);
     setSelected(next[selectedIndex + 1].id);
   };
-  const remove = () => applyLines(removeLine(doc.lines, selectedId), '已刪除編輯焦點所在行，可使用復原還原');
+  const remove = () => applyLines(removeLine(doc.lines, selectedId), t('已刪除編輯焦點所在行，可使用復原還原'));
   const removeBlank = () => {
-    if (canRemoveBlank) applyLines(removeBlankLines(doc.lines), '已刪除空行，可使用復原還原');
+    if (canRemoveBlank) applyLines(removeBlankLines(doc.lines), t('已刪除空行，可使用復原還原'));
   };
   const shiftAll = (delta: number) => {
-    applyLines(doc.lines.map(line => ({ ...line, raw: shiftLine(line.raw, delta) })), '已調整全部時間軸 ' + (delta > 0 ? '+' : '') + delta.toFixed(2) + ' 秒');
+    applyLines(doc.lines.map(line => ({ ...line, raw: shiftLine(line.raw, delta) })), t('已調整全部時間軸 ') + (delta > 0 ? '+' : '') + delta.toFixed(2) + t(' 秒'));
   };
   const seekLine = (id: string) => {
     const row = rows.find(item => item.id === id);
@@ -436,7 +444,7 @@ export default function App() {
   };
   const playLoop = (first: LoopPoint, last: LoopPoint) => {
     const bounds = findLoopBounds(timeline, first, last, audio.duration);
-    if (!bounds) { report('這個循環範圍無法播放，請確認兩端的時間軸和順序。'); return; }
+    if (!bounds) { report(t('這個循環範圍無法播放，請確認兩端的時間軸和順序。')); return; }
     setError('');
     setLoop({ first, last });
     audio.setLoop(bounds);
@@ -449,7 +457,7 @@ export default function App() {
     const candidate = cues.filter(cue => cue.time <= position).at(-1) ?? cues[0];
     const first = candidate && findLoopBounds(timeline, candidate, candidate, audio.duration) ? candidate :
       cues.find(cue => cue.time >= 0);
-    if (!first) { report('目前行沒有可循環播放的時間。'); return; }
+    if (!first) { report(t('目前行沒有可循環播放的時間。')); return; }
     if (single) playLoop(first, first);
     else {
       stopLoop();
@@ -462,7 +470,7 @@ export default function App() {
     const first = timeline.find(cue => cue.id === loop.first.id && cue.stamp === loop.first.stamp);
     if (!first) return;
     const last = first.id === selectedId ? first : timeline.find(cue => cue.id === selectedId && cue.time >= first.time);
-    if (!last) { report('最後一行的時間早於起點，請選取範圍內較晚的歌詞。'); return; }
+    if (!last) { report(t('最後一行的時間早於起點，請選取範圍內較晚的歌詞。')); return; }
     playLoop(first, last);
   };
   const syncAction = (action: () => void) => {
@@ -494,19 +502,19 @@ export default function App() {
     goBack();
   };
   const applyInfo = (info: SongInfo) => {
-    applyLines(writeSongInfo(doc.lines, info), '已更新歌曲資訊');
+    applyLines(writeSongInfo(doc.lines, info), t('已更新歌曲資訊'));
     dismissDialogs();
   };
   const applyDraft = () => {
     if (dialog === 'time') {
       const parsed = parseLine(draft);
       if (draft && (!parsed.stamps.length || parsed.prefix !== draft)) {
-        setDialogError('請輸入完整時間軸，例如 [00:12.34] 或 [00:12.34][01:24.56]；留白可移除此行時間軸。');
+        setDialogError(t('請輸入完整時間軸，例如 [00:12.34] 或 [00:12.34][01:24.56]；留白可移除此行時間軸。'));
         return;
       }
       applyLines(doc.lines.map(line => line.id === selectedId
         ? { ...line, raw: draft + parseLine(line.raw).text, timingReview: undefined }
-        : line), '已更新時間軸');
+        : line), t('已更新時間軸'));
       dismissDialogs();
     } else if (dialog === 'paste') {
       void run(async () => {
@@ -516,7 +524,7 @@ export default function App() {
         sync.reset();
         setSelected('');
         dismissDialogs();
-        setNotice('已匯入文字，請儲存為新的歌詞檔');
+        setNotice(t('已匯入文字，請儲存為新的歌詞檔'));
       });
     }
   };
@@ -554,7 +562,7 @@ export default function App() {
   const parsedTime = dialog === 'time' ? parseLine(draft) : null;
   const canAdjustTime = parsedTime !== null && parsedTime.stamps.length > 0 && parsedTime.prefix === draft;
   return (
-    <div className="app" onDragEnter={dragEnter} onDragLeave={dragLeave} onDragOver={dragOver} onDrop={dropAudio}
+    <div className="app" onDragEnter={dragEnter} onDragLeave={dragLeave} onDragOver={dragOver} onDrop={dropFile}
       onKeyDownCapture={event => {
         if (!pickingLoop || dialog || busy || lock.current || event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return;
         event.preventDefault();
@@ -569,27 +577,27 @@ export default function App() {
             <img className="app-logo" src="./branding/lrcraft.svg" width="91" height="22" alt="LRCraft" />
             <span className="document-divider" aria-hidden="true" />
             <span className="document-name" title={doc.file?.path || fileName}>{fileName}</span>
-            {dirty && <span className="dirty-dot" role="img" aria-label="尚未儲存" title="尚未儲存">●</span>}
+            {dirty && <span className="dirty-dot" role="img" aria-label={t('尚未儲存')} title={t('尚未儲存')}>●</span>}
           </div>
           <div className="header-actions">
-            <div className="action-group" role="group" aria-label="新增與開啟">
-              <Button variant="secondary" title="新增歌詞（Ctrl N）" disabled={busy || unavailable} onClick={() => void newDocument()}><FilePlus size={16} />新增歌詞</Button>
-              <Button variant="secondary" title="開啟歌詞（Ctrl O）" disabled={busy || unavailable} onClick={() => void openLyrics()}><FolderOpen size={16} />開啟歌詞</Button>
-              <Button variant="secondary" disabled={busy || unavailable} onClick={() => showDialog('paste')}><Upload size={16} />貼上歌詞</Button>
-              <Button variant="secondary" disabled={busy || unavailable} onClick={() => { void openAudio(); editor.current?.focus({ preventScroll: true }); }}><Music2 size={16} />{audio.file ? '更換音訊' : '開啟音訊'}</Button>
+            <div className="action-group" role="group" aria-label={t('新增與開啟')}>
+              <Button variant="secondary" title={t('新增歌詞（Ctrl N）')} disabled={busy || unavailable} onClick={() => void newDocument()}><FilePlus size={16} />{t('新增歌詞')}</Button>
+              <Button variant="secondary" title={t('開啟歌詞（Ctrl O）')} disabled={busy || unavailable} onClick={() => void openLyrics()}><FolderOpen size={16} />{t('開啟歌詞')}</Button>
+              <Button variant="secondary" disabled={busy || unavailable} onClick={() => showDialog('paste')}><Upload size={16} />{t('貼上歌詞')}</Button>
+              <Button variant="secondary" disabled={busy || unavailable} onClick={() => { void openAudio(); editor.current?.focus({ preventScroll: true }); }}><Music2 size={16} />{audio.file ? t('更換音訊') : t('開啟音訊')}</Button>
             </div>
-            <div className="action-group" role="group" aria-label="儲存檔案">
-              <Button variant="secondary" title="另存新檔（Ctrl Shift S）" disabled={busy || unavailable} onClick={() => void run(async () => { await save(true); })}>另存新檔</Button>
-              <Button variant="primary" title="儲存（Ctrl S）" disabled={busy || unavailable} onClick={() => void run(async () => { await save(); })}>
-                {busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />}儲存
+            <div className="action-group" role="group" aria-label={t('儲存檔案')}>
+              <Button variant="secondary" title={t('另存新檔（Ctrl Shift S）')} disabled={busy || unavailable} onClick={() => void run(async () => { await save(true); })}>{t('另存新檔')}</Button>
+              <Button variant="primary" title={t('儲存（Ctrl S）')} disabled={busy || unavailable} onClick={() => void run(async () => { await save(); })}>
+                {busy ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />}{t('儲存')}
               </Button>
             </div>
-            <div className="action-group" role="group" aria-label="設定與工具">
-              <Button variant="icon" title="設定、工具與操作說明" disabled={busy} onClick={() => showDialog('tools')}><Settings2 size={16} /></Button>
+            <div className="action-group" role="group" aria-label={t('設定與工具')}>
+              <Button variant="icon" title={t('設定、工具與操作說明')} disabled={busy} onClick={() => showDialog('tools')}><Settings2 size={16} /></Button>
             </div>
           </div>
-          {controlWindow && <div className="window-controls" role="group" aria-label="視窗控制">
-            <Button type="button" className="window-control" aria-label="最小化" title="最小化" onClick={() => controlWindow('minimize')}><Minus size={15} /></Button>
+          {controlWindow && <div className="window-controls" role="group" aria-label={t('視窗控制')}>
+            <Button type="button" className="window-control" aria-label={t('最小化')} title={t('最小化')} onClick={() => controlWindow('minimize')}><Minus size={15} /></Button>
             <Button type="button" className="window-control" aria-label={maximizeLabel} title={maximizeLabel} onClick={() => controlWindow('toggle-maximize')}>
               {maximized ? <Copy size={13} /> : <Square size={13} />}
             </Button>
@@ -599,26 +607,26 @@ export default function App() {
 
         {(error || unavailable) && (
           <div className="error-banner" role="alert">
-            <AlertCircle size={18} /><span>{unavailable ? '桌面檔案介面尚未連接，請使用 Electron 開啟此應用程式。' : error}</span>
-            {!unavailable && <Button title="關閉錯誤訊息" onClick={() => setError('')}><X size={16} /></Button>}
+            <AlertCircle size={18} /><span>{unavailable ? t('桌面檔案介面尚未連接，請使用 Electron 開啟此應用程式。') : desktopText(error)}</span>
+            {!unavailable && <Button title={t('關閉錯誤訊息')} onClick={() => setError('')}><X size={16} /></Button>}
           </div>
         )}
         <Player audio={audio} busy={busy || unavailable} dragging={dragging && !busy && dialog === null}
           focusEditor={() => editor.current?.focus({ preventScroll: true })} />
         <div className="editor-toolbar">
-          <div className="action-group" role="group" aria-label="復原與重做">
-            <Button variant="icon" title="復原（Ctrl Z）" disabled={busy || !doc.canUndo} onClick={doc.undo}><Undo2 size={16} /></Button>
-            <Button variant="icon" title="重做（Ctrl Shift Z）" disabled={busy || !doc.canRedo} onClick={doc.redo}><Redo2 size={16} /></Button>
+          <div className="action-group" role="group" aria-label={t('復原與重做')}>
+            <Button variant="icon" title={t('復原（Ctrl Z）')} disabled={busy || !doc.canUndo} onClick={doc.undo}><Undo2 size={16} /></Button>
+            <Button variant="icon" title={t('重做（Ctrl Shift Z）')} disabled={busy || !doc.canRedo} onClick={doc.redo}><Redo2 size={16} /></Button>
           </div>
           <div className="sync-controls">
-            <Button variant="secondary" disabled={busy || !sync.canPrevious} onClick={() => syncAction(sync.previous)}>上一句<kbd>W / ↑</kbd></Button>
-            <Button variant="secondary" title="以目前播放時間標記空白段落（Enter）" disabled={!canMark} onClick={insertBlank}>標記空白段落<kbd>Enter</kbd></Button>
-            <Button variant="mark" disabled={!canMark} onClick={() => syncAction(sync.stamp)}><Plus size={16} />標記時間<kbd>S / ↓</kbd></Button>
-            <Button variant="secondary" className="recognition-entry" title={audio.ready ? '為現有歌詞自動加入時間軸，保留歌詞文字' : '請先載入音訊與歌詞'} disabled={busy || !audio.ready || unavailable} onClick={() => showDialog('recognition')}><Sparkles size={16} />AI智慧對軸</Button>
-            <Button variant="secondary" title="翻譯現有歌詞，保留時間軸" disabled={busy || unavailable || !rows.some(row => row.parsed.kind !== 'meta' && row.parsed.text.trim())} onClick={() => showDialog('translation')}><Languages size={16} />AI翻譯</Button>
-            <Button variant="secondary" className="danger-hover" title="清除所有歌詞時間軸，保留歌詞文字；需確認，可復原（X）" disabled={busy || !timed} onClick={() => showDialog('clear')}><Eraser size={16} />清除時間軸<kbd>X</kbd></Button>
+            <Button variant="secondary" disabled={busy || !sync.canPrevious} onClick={() => syncAction(sync.previous)}>{t('上一句')}<kbd>W / ↑</kbd></Button>
+            <Button variant="secondary" title={t('以目前播放時間標記空白段落（Enter）')} disabled={!canMark} onClick={insertBlank}>{t('標記空白段落')}<kbd>Enter</kbd></Button>
+            <Button variant="mark" disabled={!canMark} onClick={() => syncAction(sync.stamp)}><Plus size={16} />{t('標記時間')}<kbd>S / ↓</kbd></Button>
+            <Button variant="secondary" className="recognition-entry" title={audio.ready ? t('為現有歌詞自動加入時間軸，保留歌詞文字') : t('請先載入音訊與歌詞')} disabled={busy || !audio.ready || unavailable} onClick={() => showDialog('recognition')}><Sparkles size={16} />{t('AI智慧對軸')}</Button>
+            <Button variant="secondary" title={t('翻譯現有歌詞，保留時間軸')} disabled={busy || unavailable || !rows.some(row => row.parsed.kind !== 'meta' && row.parsed.text.trim())} onClick={() => showDialog('translation')}><Languages size={16} />{t('AI翻譯')}</Button>
+            <Button variant="secondary" className="danger-hover" title={t('清除所有歌詞時間軸，保留歌詞文字；需確認，可復原（X）')} disabled={busy || !timed} onClick={() => showDialog('clear')}><Eraser size={16} />{t('清除時間軸')}<kbd>X</kbd></Button>
           </div>
-          <label className="advance-label"><input type="checkbox" checked={autoAdvance} disabled={busy} onChange={event => changeFollow(event.target.checked)} />滾動編輯焦點</label>
+          <label className="advance-label"><input type="checkbox" checked={autoAdvance} disabled={busy} onChange={event => changeFollow(event.target.checked)} />{t('滾動編輯焦點')}</label>
         </div>
 
         <div className="editor-grid">
@@ -633,95 +641,95 @@ export default function App() {
         </div>
 
         <footer className="workspace-footer">
-          <span className={dirty ? 'status-summary status-dirty' : 'status-summary'}>{busy ? <LoaderCircle size={12} className="spin" /> : <Check size={12} />}{busy ? '正在處理…' : dirty ? '尚未儲存' : '已就緒'}<span className="status-divider" aria-hidden="true" /><span className="encoding-label">{encodingLabel}</span></span>
-          <span role="status" aria-live="polite">{focused ? notice : '點一下視窗，啟用快捷鍵'}</span>
-          <Button onClick={() => showDialog('help')} disabled={busy}><Keyboard size={13} />快捷鍵</Button>
+          <span className={dirty ? 'status-summary status-dirty' : 'status-summary'}>{busy ? <LoaderCircle size={12} className="spin" /> : <Check size={12} />}{busy ? t('正在處理…') : dirty ? t('尚未儲存') : t('已就緒')}<span className="status-divider" aria-hidden="true" /><span className="encoding-label">{encodingLabel}</span></span>
+          <span role="status" aria-live="polite">{focused ? desktopText(notice) : t('點一下視窗，啟用快捷鍵')}</span>
+          <Button onClick={() => showDialog('help')} disabled={busy}><Keyboard size={13} />{t('快捷鍵')}</Button>
         </footer>
       </main>
 
       {dialog === 'update' && updatePrompt && (
-        <Modal className="update-prompt" title="發現新版" description={`LRCraft ${updatePrompt.version} 已發行`} onClose={closeDialog}>
+        <Modal className="update-prompt" title={t('發現新版')} description={t('LRCraft {0} 已發行', updatePrompt.version)} onClose={closeDialog}>
           <section className="update-notes" aria-labelledby="update-notes-title">
-            <h3 id="update-notes-title">更新說明</h3>
+            <h3 id="update-notes-title">{t('更新說明')}</h3>
             <p className="update-notes-content" tabIndex={updatePrompt.notes ? 0 : undefined}>
-              {updatePrompt.notes || '這個版本尚未提供更新說明'}
+              {updatePrompt.notes || t('這個版本尚未提供更新說明')}
             </p>
           </section>
           <ModalActions>
-            <Button variant="secondary" onClick={closeDialog}>稍後</Button>
-            <Button variant="primary" onClick={() => showDialog('tools', { root: true })}>查看更新</Button>
+            <Button variant="secondary" onClick={closeDialog}>{t('稍後')}</Button>
+            <Button variant="primary" onClick={() => showDialog('tools', { root: true })}>{t('查看更新')}</Button>
           </ModalActions>
         </Modal>
       )}
       {dialog === 'info' && <SongInfoDialog lines={doc.lines} metadata={audio.file?.metadata} apply={applyInfo} close={closeDialog} />}
       {dialog === 'translation' && <TranslationWorkspace lines={doc.lines} getRevision={doc.getRevision}
-        apply={next => { applyLines(next, '已套用翻譯歌詞，可使用復原還原'); dismissDialogs(); }}
+        apply={next => { applyLines(next, t('已套用翻譯歌詞，可使用復原還原')); dismissDialogs(); }}
         commit={(next, revision) => {
           if (lock.current || doc.getRevision() !== revision) return false;
           doc.update(() => next);
-          setNotice('已套用 Gemini 翻譯，時間軸保留。可用 Ctrl Z 復原');
+          setNotice(t('已套用 Gemini 翻譯，時間軸保留。可用 Ctrl Z 復原'));
           return true;
         }} close={closeDialog} />}
       {dialog === 'recognition' && audio.file && <RecognitionDialog audio={audio.file} lines={doc.lines}
-        apply={next => { applyLines(next, '已用預覽結果覆蓋歌詞，可使用復原還原'); dismissDialogs(); }} close={closeDialog} />}
+        apply={next => { applyLines(next, t('已用預覽結果覆蓋歌詞，可使用復原還原')); dismissDialogs(); }} close={closeDialog} />}
       {dialog === 'tools' && (
         <ToolsDialog format={doc.format} busy={busy} timed={timed} canCompact={compacted.length < doc.lines.length} error={dialogError}
           update={update} checkUpdate={() => void requestUpdate('checkForUpdate')}
           downloadUpdate={() => void requestUpdate('downloadUpdate')} installUpdate={installUpdate}
-          setFormat={doc.setFormat} shift={shiftAll} compact={() => { applyLines(compacted, '已精簡重複歌詞，可使用復原還原'); dismissDialogs(); }}
+          setFormat={doc.setFormat} shift={shiftAll} compact={() => { applyLines(compacted, t('已精簡重複歌詞，可使用復原還原')); dismissDialogs(); }}
           showInfo={() => showDialog('info')} showHelp={() => showDialog('help')} showAbout={() => showDialog('about')} clear={() => showDialog('clear')}
           reset={() => void newDocument(true)} close={closeDialog} />
       )}
       {dialog === 'about' && (
-        <Modal title="關於 LRCraft" onClose={closeDialog}>
+        <Modal title={t('關於 LRCraft')} onClose={closeDialog}>
           <div className="about-brand">
             <img src="./branding/lrcraft.svg" width="220" height="53" alt="LRCraft" />
-            <h3>智慧歌詞編輯器</h3>
-            <p>精準對軸，打造每一句歌詞。</p>
-            <p>整合歌詞編輯、音訊同步、AI 智慧對軸、AI 翻譯及雙語校對的 Windows 桌面應用程式。</p>
+            <h3>{t('智慧歌詞編輯器')}</h3>
+            <p>{t('精準對軸，打造每一句歌詞。')}</p>
+            <p>{t('整合歌詞編輯、音訊同步、AI 智慧對軸、AI 翻譯及雙語校對的 Windows 桌面應用程式。')}</p>
             <p lang="en">Intelligent Lyrics Editor · Craft Your Lyrics.</p>
           </div>
           <ModalActions><ModalCloseButton onClick={closeDialog} /></ModalActions>
         </Modal>
       )}
       {dialog === 'clear' && (
-        <ConfirmModal title="清除時間標記？" description="保留歌詞文字、空白行與中繼標籤，只移除可辨識的行首時間軸；此操作可復原。"
-          action="清除時間標記" onClose={closeDialog}
-          onConfirm={() => { applyLines(clearStamps(doc.lines), '已清除時間標記，可使用復原還原'); dismissDialogs(); }} />
+        <ConfirmModal title={t('清除時間標記？')} description={t('保留歌詞文字、空白行與中繼標籤，只移除可辨識的行首時間軸；此操作可復原。')}
+          action={t('清除時間標記')} onClose={closeDialog}
+          onConfirm={() => { applyLines(clearStamps(doc.lines), t('已清除時間標記，可使用復原還原')); dismissDialogs(); }} />
       )}
       {dialog === 'clear-translations' && (
-        <ConfirmModal title="刪除全部譯文？" description={`將刪除目前歌詞檔的 ${translationCount} 行譯文，保留原文與時間軸，可使用復原還原`}
-          action="刪除全部譯文" disabled={busy || !translationCount} onClose={closeDialog} onConfirm={removeTranslations} />
+        <ConfirmModal title={t('刪除全部譯文？')} description={t('將刪除目前歌詞檔的 {0} 行譯文，保留原文與時間軸，可使用復原還原', translationCount)}
+          action={t('刪除全部譯文')} disabled={busy || !translationCount} onClose={closeDialog} onConfirm={removeTranslations} />
       )}
       {(dialog === 'paste' || dialog === 'time' || dialog === 'help') && (
-        <Modal key={dialog} title={dialog === 'paste' ? '貼上歌詞' : dialog === 'time' ? '編輯時間軸' : '操作與快捷鍵'}
-          description={dialog === 'paste' ? '建立 UTF-8（無 BOM）、CRLF 換行的新文件；目前變更會先詢問是否儲存。'
-            : dialog === 'time' ? '第 ' + (selectedIndex + 1) + ' 行 · ' + (selectedRow.parsed.text || '空白歌詞')
+        <Modal key={dialog} title={dialog === 'paste' ? t('貼上歌詞') : dialog === 'time' ? t('編輯時間軸') : t('操作與快捷鍵')}
+          description={dialog === 'paste' ? t('建立 UTF-8（無 BOM）、CRLF 換行的新文件；目前變更會先詢問是否儲存。')
+            : dialog === 'time' ? t('第 ') + (selectedIndex + 1) + t(' 行 · ') + (selectedRow.parsed.text || t('空白歌詞'))
               : undefined}
           onClose={closeDialog}>
           {dialog === 'help' ? (
             <>
-              <div className="shortcut-list">{shortcuts.map(([key, description]) => <div key={key}><span>{description}</span><kbd>{key}</kbd></div>)}</div>
+              <div className="shortcut-list">{shortcuts.map(([key, description]) => <div key={key}><span>{t(description)}</span><kbd>{key}</kbd></div>)}</div>
               <ModalActions><ModalCloseButton onClick={closeDialog} /></ModalActions>
             </>
           ) : (
             <>
               {dialog === 'paste' ? (
-                <textarea autoFocus className="paste-input" aria-label="歌詞文字" spellCheck={false} placeholder="貼上歌詞，每行一句…" value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} />
+                <textarea autoFocus className="paste-input" aria-label={t('歌詞文字')} spellCheck={false} placeholder={t('貼上歌詞，每行一句…')} value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} />
               ) : (
                 <>
-                  <label className="field-label" htmlFor="timestamp-draft">時間軸（留白可移除）</label>
+                  <label className="field-label" htmlFor="timestamp-draft">{t('時間軸（留白可移除）')}</label>
                   <input id="timestamp-draft" autoFocus className="timestamp-input" value={draft} disabled={busy}
                     placeholder={formatStamp(audio.time + offset / 1000)} onChange={event => setDraft(event.target.value)}
                     onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) applyDraft(); }} />
-                  <p className="dialog-note">多時間軸請連續填入，例如 [00:12.34][01:24.56]。</p>
+                  <p className="dialog-note">{t('多時間軸請連續填入，例如 [00:12.34][01:24.56]。')}</p>
                   <div className="adjust-buttons">
                     <TimeAdjustButtons disabled={busy || !canAdjustTime} shift={delta => setDraft(value => shiftLine(value, delta))} />
                   </div>
                 </>
               )}
               {dialogError && <DialogError>{dialogError}</DialogError>}
-              <ModalActions><Button variant="secondary" disabled={busy} onClick={closeDialog}>取消</Button><Button variant="primary" disabled={busy || (dialog === 'paste' && !draft)} onClick={applyDraft}>套用</Button></ModalActions>
+              <ModalActions><Button variant="secondary" disabled={busy} onClick={closeDialog}>{t('取消')}</Button><Button variant="primary" disabled={busy || (dialog === 'paste' && !draft)} onClick={applyDraft}>{t('套用')}</Button></ModalActions>
             </>
           )}
         </Modal>

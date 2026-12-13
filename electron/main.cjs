@@ -1,5 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, protocol, Menu, shell } = require('electron');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -15,11 +15,21 @@ const { createGemini } = require('./gemini.cjs');
 const { createUpdates } = require('./updates.cjs');
 const { configureProfile } = require('./profile.cjs');
 const { showStartupProblem } = require('./startup-problem.cjs');
+const { locales, defaultLocale, translate } = require('./i18n/locale.cjs');
 const geminiModels = require('./gemini-models.json');
 
 let startupProblem;
+let languagePath;
+let uiLanguage = defaultLocale;
 try {
   configureProfile(app);
+  languagePath = path.join(app.getPath('userData'), 'ui-language.json');
+  try {
+    const saved = JSON.parse(readFileSync(languagePath, 'utf8'));
+    if (locales.includes(saved)) uiLanguage = saved;
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('Could not read the UI language.', error.message);
+  }
   app.setName('LRCraft');
   if (app.isPackaged && process.platform === 'win32') app.setAppUserModelId('com.lrceditor.desktop');
 } catch (error) {
@@ -43,6 +53,7 @@ let dirty = false;
 let closing = false;
 let operation = false;
 let pendingPrompt;
+const uiText = (message, ...values) => translate(uiLanguage, message, ...values);
 const recognition = createRecognition(progress => {
   if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('recognition:progress', progress);
 });
@@ -63,7 +74,9 @@ const rendererUrl = pathToFileURL(path.join(__dirname, '../dist/index.html')).hr
 const filters = [{ name: 'LRC 歌詞', extensions: ['lrc'] }, { name: '文字檔案', extensions: ['txt'] }];
 const audioExtensions = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'webm'];
 async function chooseFile(title, filters) {
-  const { canceled, filePaths } = await dialog.showOpenDialog(window, { title, filters, properties: ['openFile'] });
+  const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+    title: uiText(title), filters: filters.map(filter => ({ ...filter, name: uiText(filter.name) })), properties: ['openFile']
+  });
   return canceled ? null : filePaths[0] || null;
 }
 
@@ -88,7 +101,7 @@ function showPrompt(options) {
 
 async function chooseSaveTarget(defaultPath, suggested) {
   const choice = await dialog.showOpenDialog(window, {
-    title: '選擇儲存資料夾', defaultPath, properties: ['openDirectory', 'createDirectory']
+    title: uiText('選擇儲存資料夾'), defaultPath, properties: ['openDirectory', 'createDirectory']
   });
   const folder = choice.filePaths[0];
   if (choice.canceled || !folder) return null;
@@ -166,7 +179,8 @@ handle('draft:recover', async () => {
   const { text, format, translations, timingReviews, source, audioPath } = candidate.value;
   const { index: response } = await showPrompt({
     title: '復原本機草稿', message: '發現未儲存的歌詞草稿。',
-    detail: `${source ? path.basename(source.path) : '未命名.lrc'} · ${candidate.modifiedAt.toLocaleString('zh-TW')}\n復原會載入編輯器，按「儲存」才會寫入歌詞檔。`,
+    detail: uiText('{0} · {1}\n復原會載入編輯器，按「儲存」才會寫入歌詞檔。',
+      source ? path.basename(source.path) : uiText('未命名.lrc'), candidate.modifiedAt.toLocaleString(uiLanguage)),
     buttons: ['復原草稿', '稍後處理', '捨棄草稿'], defaultId: 0, cancelId: 1, dangerId: 2
   });
   if (response === 1) return null;
@@ -198,6 +212,17 @@ handle('draft:write', request => {
 }, false);
 
 handle('recognition:status', () => recognition.status());
+handle('app:set-ui-language', async value => {
+  if (!locales.includes(value)) throw new Error('不支援此介面語言。');
+  if (value === uiLanguage) return;
+  const previous = uiLanguage;
+  uiLanguage = value;
+  try { await atomicWrite(languagePath, Buffer.from(JSON.stringify(value) + '\n')); }
+  catch (error) {
+    uiLanguage = previous;
+    throw error;
+  }
+});
 handle('app:check-update', automatic => updates.check(automatic === true), false);
 handle('app:download-update', () => updates.download(), false);
 handle('app:install-update', () => updates.install());
@@ -227,9 +252,7 @@ ipcMain.handle('recognition:cancel', (event, requestId) => {
   return { ok: true, value: recognition.cancel(requestId) };
 });
 
-handle('lyrics:open', async () => {
-  const filePath = await chooseFile('開啟歌詞', filters);
-  if (!filePath) return null;
+async function loadLyrics(filePath) {
   const loaded = await readLyrics(filePath);
   let linkedAudio = null;
   let warning;
@@ -252,6 +275,17 @@ handle('lyrics:open', async () => {
   if (!linkedAudio) audio = null;
   document = { id: randomUUID(), path: filePath, digest: digestLyrics(loaded.bytes), format: loaded.format };
   return { ...describeDocument(), text: loaded.text, audio: linkedAudio, translations, timingReviews, warning };
+}
+
+handle('lyrics:open', async () => {
+  const filePath = await chooseFile('開啟歌詞', filters);
+  return filePath ? loadLyrics(filePath) : null;
+});
+
+handle('lyrics:drop', filePath => {
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || filePath.includes('\0') ||
+      path.extname(filePath).toLowerCase() !== '.lrc') throw new Error('請拖入本機 .lrc 歌詞檔案。');
+  return loadLyrics(filePath);
 });
 
 handle('lyrics:save', async request => {
@@ -279,7 +313,7 @@ handle('lyrics:save', async request => {
   const chooseTarget = request.saveAs || !target;
   if (chooseTarget) {
     const track = request.audioUrl === null ? null : audio;
-    const suggested = track ? `${path.parse(track.path).name}.lrc` : target ? path.basename(target) : '未命名.lrc';
+    const suggested = track ? `${path.parse(track.path).name}.lrc` : target ? path.basename(target) : uiText('未命名.lrc');
     const folder = target ? path.dirname(target) : track ? path.dirname(track.path) : app.getPath('downloads');
     target = await chooseSaveTarget(folder, suggested);
     if (!target) return null;
@@ -325,21 +359,45 @@ handle('lyrics:save', async request => {
   return { ...describeDocument(), audioSaved: true, warning };
 });
 
-async function loadAudio(filePath) {
+async function loadAudio(filePath, selection) {
   if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || filePath.includes('\0')) throw new Error('請從檔案總管拖入本機音訊檔案。');
-  if (!audioExtensions.includes(path.extname(filePath).slice(1).toLowerCase())) throw new Error('請選擇支援的音訊檔案。');
+  if (!audioExtensions.includes(path.extname(filePath).slice(1).toLowerCase())) {
+    const message = '請選擇支援的檔案格式';
+    if (!selection) throw new Error(message);
+    const extensions = selection.dropped ? ['lrc', ...audioExtensions] : audioExtensions;
+    const formats = extensions.map(extension => extension.toUpperCase()).join(', ');
+    await showPrompt({
+      title: '不支援的格式', message, detail: formats,
+      buttons: ['關閉'], defaultId: 0, cancelId: 0
+    });
+    return null;
+  }
   if (!(await fs.stat(filePath)).isFile()) throw new Error('選取的音訊不是一般檔案。');
+  const documentId = selection?.documentId;
+  if (documentId && documentId === document?.id && path.extname(document.path).toLowerCase() === '.lrc') {
+    const stem = value => path.parse(value).name.normalize('NFC').toLowerCase();
+    if (stem(filePath) !== stem(document.path)) {
+      const { index } = await showPrompt({
+        title: '音訊與歌詞檔名不一致',
+        message: uiText('歌詞「{0}」和音訊「{1}」的檔名不同。', path.basename(document.path), path.basename(filePath)),
+        detail: '請確認這段音訊對應目前開啟的歌詞。',
+        buttons: ['取消', '繼續載入'], defaultId: 0, cancelId: 0
+      });
+      if (index !== 1) return null;
+      if (!(await fs.stat(filePath)).isFile()) throw new Error('選取的音訊不是一般檔案。');
+    }
+  }
   const info = await readAudioInfo(filePath);
   audio = { id: randomUUID(), path: filePath };
   return { name: path.basename(filePath), url: `lrc-audio://track/${audio.id}`, ...info };
 }
 
-handle('audio:open', async () => {
+handle('audio:open', async documentId => {
   const filePath = await chooseFile('開啟音訊', [{ name: '音訊檔案', extensions: audioExtensions }]);
-  return filePath ? loadAudio(filePath) : null;
+  return filePath ? loadAudio(filePath, { documentId }) : null;
 });
 
-handle('audio:drop', loadAudio);
+handle('audio:drop', request => loadAudio(request?.filePath, { documentId: request?.documentId, dropped: true }));
 
 handle('document:confirm', async keepDraft => {
   const choices = keepDraft === true ? ['save', 'keep', 'discard', 'cancel'] : ['save', 'discard', 'cancel'];
@@ -387,20 +445,23 @@ async function createWindow() {
   dirty = false;
   window = new BrowserWindow({
     width: 1440, height: 940, minWidth: 800, minHeight: 520,
-    frame: process.platform !== 'win32',
+    frame: process.platform !== 'win32', show: false,
     title: 'LRCraft', backgroundColor: '#f5f5f6', icon: path.join(__dirname, 'assets/lrcraft.ico'),
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true }
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true,
+      additionalArguments: [`--lrcraft-ui-language=${uiLanguage}`] }
   });
+  const editor = window;
+  editor.once('ready-to-show', () => editor.show());
   Menu.setApplicationMenu(null);
   window.webContents.on('context-menu', (_event, params) => {
     if (!params.isEditable) return;
     const flags = params.editFlags;
     Menu.buildFromTemplate([
-      { label: '剪下', role: 'cut', enabled: flags.canCut },
-      { label: '複製', role: 'copy', enabled: flags.canCopy },
-      { label: '貼上', role: 'paste', enabled: flags.canPaste },
+      { label: uiText('剪下'), role: 'cut', enabled: flags.canCut },
+      { label: uiText('複製'), role: 'copy', enabled: flags.canCopy },
+      { label: uiText('貼上'), role: 'paste', enabled: flags.canPaste },
       { type: 'separator' },
-      { label: '全選', role: 'selectAll', enabled: flags.canSelectAll }
+      { label: uiText('全選'), role: 'selectAll', enabled: flags.canSelectAll }
     ]).popup({ window });
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -442,10 +503,10 @@ app.whenReady().then(async () => {
       await createWindow();
       return;
     } catch (error) {
-      startupProblem = { title: '無法啟動 LRCraft', detail: `${error.message}\n請確認已安裝依賴並執行 npm run build。` };
+      startupProblem = { title: '無法啟動 LRCraft', detail: uiText('{0}\n請確認已安裝依賴並執行 npm run build。', error.message) };
     }
   }
-  await showStartupProblem(startupProblem, window);
+  await showStartupProblem(startupProblem, window, uiLanguage);
 }).catch(error => {
   console.error('無法顯示啟動警告', startupProblem, error);
   app.exit(1);

@@ -1,3 +1,4 @@
+import { desktopText, t } from '../i18n';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DesktopPrompt } from '../desktop';
@@ -47,7 +48,7 @@ export function ModalActions({ className, children }: { className?: string; chil
 export function ModalCloseButton({ onClick, disabled, variant = 'primary' }: {
   onClick(): void; disabled?: boolean; variant?: 'primary' | 'secondary';
 }) {
-  return <Button type="button" variant={variant} disabled={disabled} onClick={onClick}>關閉</Button>;
+  return <Button type="button" variant={variant} disabled={disabled} onClick={onClick}>{t('關閉')}</Button>;
 }
 
 export function DesktopPromptModal({ prompt, answer }: { prompt: DesktopPrompt; answer(index: number, filename?: string): void }) {
@@ -56,15 +57,15 @@ export function DesktopPromptModal({ prompt, answer }: { prompt: DesktopPrompt; 
   const filenameId = useId();
   const valid = !hasFilename || Boolean(filename.trim());
 
-  return <Modal className="desktop-prompt" role={hasFilename ? undefined : 'alertdialog'} title={prompt.title}
-    description={prompt.message} onClose={() => answer(prompt.cancelId)}>
+  return <Modal className="desktop-prompt" role={hasFilename ? undefined : 'alertdialog'} title={t(prompt.title)}
+    description={desktopText(prompt.message)} onClose={() => answer(prompt.cancelId)}>
     <form onSubmit={event => {
       event.preventDefault();
       if (hasFilename && valid) answer(prompt.defaultId, filename);
     }}>
-      {prompt.detail && <p className="desktop-prompt-detail">{prompt.detail}</p>}
+      {prompt.detail && <p className="desktop-prompt-detail">{hasFilename ? prompt.detail : desktopText(prompt.detail)}</p>}
       {hasFilename && <>
-        <label className="field-label" htmlFor={filenameId}>檔名</label>
+        <label className="field-label" htmlFor={filenameId}>{t('檔名')}</label>
         <input className="prompt-filename" id={filenameId} value={filename} maxLength={255} data-modal-default
           onFocus={event => event.target.select()} onChange={event => setFilename(event.target.value)} />
         {prompt.error && <DialogError>{prompt.error}</DialogError>}
@@ -72,11 +73,11 @@ export function DesktopPromptModal({ prompt, answer }: { prompt: DesktopPrompt; 
       <ModalActions>
         {prompt.buttons.map((label, index) => {
           const submit = hasFilename && index === prompt.defaultId;
-          const variant = index === prompt.dangerId ? 'danger' : index === prompt.cancelId ? 'secondary' :
+          const variant = index === prompt.dangerId ? 'danger' : prompt.buttons.length === 1 ? 'primary' : index === prompt.cancelId ? 'secondary' :
             index === prompt.defaultId || prompt.defaultId === prompt.cancelId ? 'primary' : 'secondary';
           return <Button key={label} type={submit ? 'submit' : 'button'} variant={variant} disabled={submit && !valid}
             data-modal-default={!hasFilename && index === prompt.defaultId ? true : undefined}
-            onClick={submit ? undefined : () => answer(index)}>{label}</Button>;
+            onClick={submit ? undefined : () => answer(index)}>{t(label)}</Button>;
         })}
       </ModalActions>
     </form>
@@ -90,7 +91,7 @@ export function ConfirmModal({ title, description, action, disabled, onClose, on
 }) {
   return <Modal title={title} description={description} onClose={onClose}>
     <ModalActions>
-      <Button variant="secondary" onClick={onClose}>取消</Button>
+      <Button variant="secondary" onClick={onClose}>{t('取消')}</Button>
       <Button variant="danger" disabled={disabled} onClick={onConfirm}>{action}</Button>
     </ModalActions>
   </Modal>;

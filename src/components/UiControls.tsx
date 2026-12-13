@@ -1,3 +1,4 @@
+import { desktopText, t } from '../i18n';
 import { Minus, Plus, X } from 'lucide-react';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
@@ -16,7 +17,7 @@ export function Button({ variant, className, ...props }: ComponentPropsWithoutRe
 }
 
 export function WindowCloseButton({ onClick }: { onClick(): void }) {
-  return <Button type="button" className="window-control window-control-close" aria-label="關閉視窗" title="關閉視窗" onClick={onClick}>
+  return <Button type="button" className="window-control window-control-close" aria-label={t('關閉視窗')} title={t('關閉視窗')} onClick={onClick}>
     <X size={16} aria-hidden="true" />
   </Button>;
 }
@@ -28,7 +29,7 @@ export function SelectField({ label, labelClassName, ...props }: ComponentPropsW
 }
 
 export function DialogError({ children }: { children: ReactNode }) {
-  return <p className="dialog-error" role="alert">{children}</p>;
+  return <p className="dialog-error" role="alert">{typeof children === 'string' ? desktopText(children) : children}</p>;
 }
 
 export function LyricsPreview({ value, label }: { value: string; label: string }) {
@@ -53,14 +54,14 @@ export function ProgressBar({ percent, label }: { percent?: number | null; label
 }
 
 export function CancelOperationButton({ canceling, onClick }: { canceling: boolean; onClick(): void }) {
-  return <Button variant="secondary" disabled={canceling} onClick={onClick}>{canceling ? '正在取消…' : '取消作業'}</Button>;
+  return <Button variant="secondary" disabled={canceling} onClick={onClick}>{canceling ? t('正在取消…') : t('取消作業')}</Button>;
 }
 
 export function TimeAdjustButtons({ disabled, variant, shift }: {
   disabled: boolean; variant?: keyof typeof buttonStyles; shift(delta: number): void;
 }) {
   return <>
-    <Button variant={variant} disabled={disabled} onClick={() => shift(-0.01)}><Minus size={14} />0.01 秒</Button>
-    <Button variant={variant} disabled={disabled} onClick={() => shift(0.01)}><Plus size={14} />0.01 秒</Button>
+    <Button variant={variant} disabled={disabled} onClick={() => shift(-0.01)}><Minus size={14} />{t('0.01 秒')}</Button>
+    <Button variant={variant} disabled={disabled} onClick={() => shift(0.01)}><Plus size={14} />{t('0.01 秒')}</Button>
   </>;
 }

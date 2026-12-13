@@ -96,6 +96,14 @@ export interface TranslationStatus {
 export interface GeminiStatus { model: string; modelSelectionSupported: boolean; keyConfigured: boolean; singleRequestSupported: boolean; browserKeySupported: boolean; promptSupported: boolean }
 export interface SavedTranslation { index: number; raw: string; translation: { source: string; text: string; target: string } }
 export interface SavedTimingReview { index: number; raw: string; stamps: number[] }
+
+interface OpenedLyrics extends FileInfo {
+  text: string;
+  audio?: AudioFile | null;
+  translations?: SavedTranslation[];
+  timingReviews?: SavedTimingReview[];
+  warning?: string;
+}
 export interface DraftSnapshot {
   id: string | null;
   text: string;
@@ -118,17 +126,20 @@ export interface RecoveredDraft {
 declare global {
   interface Window {
     desktop: {
+      uiLanguage?: string;
+      setUiLanguage?(language: string): Promise<Result<void>>;
       checkForUpdate(automatic?: boolean): Promise<Result<UpdateStatus>>;
       downloadUpdate(): Promise<Result<UpdateStatus>>;
       installUpdate(): Promise<Result<UpdateStatus>>;
       onUpdateStatus(listener: (status: UpdateStatus) => void): () => void;
       openReleases(): Promise<Result<void>>;
-      openLyrics(): Promise<Result<(FileInfo & { text: string; audio?: AudioFile | null; translations?: SavedTranslation[]; timingReviews?: SavedTimingReview[]; warning?: string }) | null>>;
+      openLyrics(): Promise<Result<OpenedLyrics | null>>;
+      openDroppedLyrics(file: File): Promise<Result<OpenedLyrics>>;
       saveLyrics(request: { id: string | null; text: string; saveAs: boolean; format: Format; audioUrl: string | null; translations?: SavedTranslation[]; timingReviews?: SavedTimingReview[] }): Promise<Result<(FileInfo & { audioSaved: boolean; warning?: string }) | null>>;
       recoverDraft(): Promise<Result<RecoveredDraft | null>>;
       writeDraft(draft: DraftSnapshot | null): Promise<Result<void>>;
-      openAudio(): Promise<Result<AudioFile | null>>;
-      openDroppedAudio(file: File): Promise<Result<AudioFile>>;
+      openAudio(documentId: string | null): Promise<Result<AudioFile | null>>;
+      openDroppedAudio(file: File, documentId: string | null): Promise<Result<AudioFile | null>>;
       recognitionStatus(): Promise<Result<RecognitionStatus>>;
       installRecognition(request: RecognitionSetup & { component?: 'ffmpeg' }): Promise<Result<RecognitionStatus>>;
       alignLyrics(request: RecognitionRequest): Promise<Result<RecognitionResult>>;
