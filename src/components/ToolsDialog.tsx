@@ -1,6 +1,6 @@
 import { desktopText, languages, setUiLanguage, t, useUiLanguage } from '../i18n';
 import { useState } from 'react';
-import { FileText, Info, Keyboard, RotateCcw, Trash2 } from 'lucide-react';
+import { Eraser, FileText, Info, Keyboard, RotateCcw } from 'lucide-react';
 import type { Format, UpdateStatus } from '../desktop';
 import { version } from '../../package.json';
 import { Modal, ModalActions, ModalCloseButton } from './Modal';
@@ -10,6 +10,7 @@ interface Props {
   format: Format;
   busy: boolean;
   timed: boolean;
+  canClearSelected: boolean;
   canCompact: boolean;
   error: string;
   update: UpdateStatus;
@@ -27,7 +28,7 @@ interface Props {
   close(): void;
 }
 
-export function ToolsDialog({ format, busy, timed, canCompact, error, update, checkUpdate, downloadUpdate, installUpdate,
+export function ToolsDialog({ format, busy, timed, canClearSelected, canCompact, error, update, checkUpdate, downloadUpdate, installUpdate,
   setFormat, shift, compact, showInfo, showHelp, showAbout, clear, reset, close }: Props) {
   const encoding = format.encoding === 'utf-8' && format.bom ? 'utf-8-bom' : format.encoding;
   const language = useUiLanguage();
@@ -102,7 +103,7 @@ export function ToolsDialog({ format, busy, timed, canCompact, error, update, ch
           <div><strong>{t('精簡歌詞')}</strong><p>{t('合併文字完全相同的已標記歌詞，保留全部時間軸；空白段落不合併。')}</p></div>
           <Button variant="secondary" disabled={!canCompact} onClick={compact}>{t('精簡歌詞')}</Button>
         </div>
-        <Button className="tool-button danger-hover" disabled={!timed} onClick={clear}><Trash2 size={17} /><span>{t('清除時間標記')}</span><kbd>X</kbd></Button>
+        <Button className="tool-button danger-hover" disabled={!canClearSelected} onClick={clear}><Eraser size={17} /><span>{t('清除時間軸')}</span><kbd>X</kbd></Button>
         <Button className="tool-button danger-hover" onClick={reset}><RotateCcw size={17} /><span>{t('重設全部')}</span></Button>
       </fieldset>
       {error && <DialogError>{error}</DialogError>}

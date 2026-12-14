@@ -5,6 +5,7 @@ import type { DesktopPrompt, DraftSnapshot, UpdateStatus } from './desktop';
 import { AlertCircle, Check, Copy, Eraser, FilePlus, FolderOpen, Keyboard, Languages, LoaderCircle, Minus, Music2, Plus, Redo2, Save, Settings2, Sparkles, Square, Undo2, Upload, X } from 'lucide-react';
 import { ConfirmModal, DesktopPromptModal, Modal, ModalActions, ModalCloseButton } from './components/Modal';
 import { LyricsTable } from './components/LyricsTable';
+import type { RowSelectionMode } from './components/LyricsTable';
 import { Player } from './components/Player';
 import { SongInfoDialog } from './components/SongInfoDialog';
 import { ToolsDialog } from './components/ToolsDialog';
@@ -21,15 +22,20 @@ import type { Line, SongInfo } from './lib/lrc';
 import { addLine, clearStamps, compactLyrics, formatStamp, getOffset, isBlankLine, parseLine, removeBlankLines, removeLine, serialize, shiftLine, writeSongInfo } from './lib/lrc';
 import { Button, DialogError, TimeAdjustButtons, WindowCloseButton } from './components/UiControls';
 
-type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'about' | 'clear' | 'clear-translations' | 'recognition' | 'translation' | 'update';
+type Dialog = 'paste' | 'time' | 'help' | 'info' | 'tools' | 'about' | 'clear' | 'clear-all' | 'clear-translations' | 'recognition' | 'translation' | 'update';
 interface LoopSelection { first: LoopPoint; last?: LoopPoint }
+interface RowSelection { focus: string; anchor: string; ids?: ReadonlySet<string> }
 const shortcuts = [
   ['S / ↓', '標記目前歌詞時間'],
   ['W / ↑', '返回上一句重新標記'],
   ['Enter', '插入帶時間標記的空白段落'],
   ['Delete', '刪除編輯焦點所在行（可復原）'],
   ['R', '編輯歌名、演唱者、專輯與製作者'],
-  ['X', '清除時間標記（需確認）'],
+  ['X', '清除選取行的時間軸（需確認）'],
+  ['Shift + 點選 / Shift + ↑ / ↓', '選取連續歌詞行'],
+  ['Ctrl / ⌘ + 點選', '加入或取消選取歌詞行'],
+  ['Ctrl / ⌘ + A', '選取全部歌詞行'],
+  ['Esc', '回到單行選取'],
   ['Space', '播放／暫停'],
   ['← / →', '倒退／前進 0.5 秒'],
   ['Shift + ← / →', '倒退／前進 5 秒'],
@@ -48,7 +54,9 @@ export default function App() {
   const latestDraft = useRef<DraftSnapshot | null>(null);
   const attemptedDraft = useRef<DraftSnapshot | null>(null);
   const draftWriting = useRef(false);
-  const [selected, setSelected] = useState('');
+  const [selection, setSelection] = useState<RowSelection>({ focus: '', anchor: '' });
+  const setSelected = useCallback((id: string) => setSelection(previous =>
+    previous.focus === id && previous.anchor === id && !previous.ids ? previous : { focus: id, anchor: id }), []);
   const [working, setBusy] = useState(false);
   const [loadingDraft, setLoadingDraft] = useState(() => Boolean(window.desktop?.recoverDraft));
   const busy = working || loadingDraft;
@@ -79,12 +87,22 @@ export default function App() {
   } : null, [dirty, doc.file, doc.text, doc.format, audioUrl, doc.lines, doc.timingReviews]);
   const rows = useMemo(() => doc.lines.map(line => ({ ...line, parsed: parseLine(line.raw) })), [doc.lines]);
   const translationCount = useMemo(() => rows.reduce((count, row) => count + Number(Boolean(activeTranslation(row, row.parsed))), 0), [rows]);
-  const selectedRow = rows.find(row => row.id === selected) || rows.find(row => row.parsed.kind !== 'meta') || rows[0];
+  const selectedRow = rows.find(row => row.id === selection.focus) ||
+    (selection.ids && rows.find(row => selection.ids?.has(row.id))) || rows.find(row => row.parsed.kind !== 'meta') || rows[0];
   const selectedId = selectedRow.id;
   const selectedIndex = rows.findIndex(row => row.id === selectedId);
+  const selectedIds = useMemo(() => {
+    const ids = new Set(selection.ids ? rows.filter(row => selection.ids?.has(row.id)).map(row => row.id) : []);
+    ids.add(selectedId);
+    return ids;
+  }, [rows, selectedId, selection.ids]);
+  const multipleSelected = selectedIds.size > 1;
   const offset = useMemo(() => getOffset(doc.lines), [doc.lines]);
   const sync = useSync({ doc, audio, selected: selectedId, offset, advance: autoAdvance, select: setSelected, report, notify: setNotice });
-  const timed = rows.some(row => row.parsed.stamps.length > 0);
+  const timedCount = useMemo(() => rows.filter(row => row.parsed.stamps.length > 0).length, [rows]);
+  const selectedTimedRows = useMemo(() => rows.filter(row => selectedIds.has(row.id) && row.parsed.stamps.length > 0), [rows, selectedIds]);
+  const selectedTimedCount = selectedTimedRows.length;
+  const timed = timedCount > 0;
   const canRemoveBlank = doc.text.length > 0 && rows.some(isBlankLine);
   const compacted = useMemo(() => compactLyrics(doc.lines), [doc.lines]);
   const timeline = useMemo(() => rows.flatMap(row => row.parsed.stamps.map((stamp, index) => ({
@@ -93,29 +111,34 @@ export default function App() {
   const loopFirstIndex = loop ? rows.findIndex(row => row.id === loop.first.id) : -1;
   const loopLastIndex = loop?.last ? rows.findIndex(row => row.id === loop.last?.id) : loopFirstIndex;
   const pickingLoop = Boolean(loop && !loop.last);
+  const followPlayback = autoAdvance && !pickingLoop && !multipleSelected;
   const loopBounds = useMemo(() => audio.ready && loop?.last ?
     findLoopBounds(timeline, loop.first, loop.last, audio.duration) : null, [audio.ready, audio.duration, loop, timeline]);
   const loopRows = useMemo(() => new Set(loopFirstIndex < 0 || loopLastIndex < loopFirstIndex ? [] :
     rows.slice(loopFirstIndex, loopLastIndex + 1).map(row => row.id)), [loopFirstIndex, loopLastIndex, rows]);
+  const playbackTimeline = useMemo(() => loopBounds ? timeline.filter(cue => loopRows.has(cue.id)) : timeline, [loopBounds, loopRows, timeline]);
   const canLoop = !busy && audio.ready && selectedRow.parsed.stamps.length > 0;
   const loopDescription = loopBounds ? `A ${formatStamp(loopBounds.start, 3).slice(1, -1)} → B ${formatStamp(loopBounds.end, 3).slice(1, -1)}` :
-    pickingLoop ? t('起點為第 {0} 行，可改設起點或選取同一行及之後的終點', loopFirstIndex + 1) : '';
+    pickingLoop && !multipleSelected ? t('起點為第 {0} 行，可改設起點或選取同一行及之後的終點', loopFirstIndex + 1) : '';
   const currentIndex = useMemo(() => {
     let low = 0;
-    let high = timeline.length;
+    let high = playbackTimeline.length;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      if (timeline[middle].time <= audio.time) low = middle + 1;
+      if (playbackTimeline[middle].time <= audio.time) low = middle + 1;
       else high = middle;
     }
     return low - 1;
-  }, [timeline, audio.time]);
-  const current = timeline[currentIndex];
-  const followingId = useMemo(() => {
-    const index = rows.findIndex(row => row.id === current?.id);
-    return rows.slice(index + 1).find(row => row.parsed.kind !== 'meta')?.id || current?.id;
-  }, [rows, current?.id]);
-  const active = useMemo(() => new Set(current ? timeline.filter(item => item.time === current.time).map(item => item.id) : []), [timeline, current]);
+  }, [playbackTimeline, audio.time]);
+  const current = playbackTimeline[currentIndex];
+  const currentId = current?.id;
+  const loopEndId = loopBounds ? loop?.last?.id : undefined;
+  const followId = useMemo(() => {
+    if (loopEndId && currentId === loopEndId) return currentId;
+    const index = rows.findIndex(row => row.id === currentId);
+    return rows.slice(index + 1).find(row => row.parsed.kind !== 'meta')?.id ?? currentId;
+  }, [rows, currentId, loopEndId]);
+  const active = useMemo(() => new Set(current ? playbackTimeline.filter(item => item.time === current.time).map(item => item.id) : []), [playbackTimeline, current]);
   const unavailable = !window.desktop;
   const controlWindow = window.desktop?.controlWindow;
   const maximizeLabel = maximized ? t('還原視窗') : t('最大化');
@@ -204,12 +227,12 @@ export default function App() {
   }, [audio.setLoop, audio.element, audio.ready, audio.duration, clearLoopSelection, loop, loopBounds, timeline]);
   useEffect(() => window.desktop?.onWindowMaximized?.(setMaximized), []);
 
-  useEffect(() => {
-    if (!audio.playing || !autoAdvance || !followingId || dialog || loop || sync.isRetiming()) return;
+  useLayoutEffect(() => {
+    if (!followPlayback || !audio.playing || audio.element.current?.paused || !followId || dialog || sync.isRetiming()) return;
     const element = document.activeElement;
-    if (element instanceof HTMLElement && (element.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName))) return;
-    setSelected(followingId);
-  }, [audio.playing, autoAdvance, followingId, dialog, loop]);
+    if (element instanceof HTMLElement && (element.isContentEditable || element.matches('.lyric-input, textarea'))) return;
+    setSelected(followId);
+  }, [audio.playing, audio.element, followPlayback, currentId, followId, dialog, setSelected]);
 
   useEffect(() => {
     const focus = () => setFocused(true);
@@ -360,6 +383,28 @@ export default function App() {
     else void openAudio(file);
   };
 
+  const selectRow = (id: string, mode: RowSelectionMode = 'single') => {
+    if (busy || lock.current) return;
+    doc.breakGroup();
+    if (mode === 'single') { setSelected(id); return; }
+    if (mode === 'range') {
+      const index = rows.findIndex(row => row.id === id);
+      if (index < 0) return;
+      const anchorIndex = rows.findIndex(row => row.id === selection.anchor);
+      const anchor = anchorIndex < 0 ? selectedIndex : anchorIndex;
+      const ids = new Set(rows.slice(Math.min(anchor, index), Math.max(anchor, index) + 1).map(row => row.id));
+      setSelection({ focus: id, anchor: rows[anchor].id, ids });
+      return;
+    }
+    const ids = new Set(selectedIds);
+    if (ids.has(id)) {
+      if (ids.size === 1) return;
+      ids.delete(id);
+    } else ids.add(id);
+    const focus = ids.has(id) ? id : ids.has(selectedId) ? selectedId : ids.values().next().value ?? selectedId;
+    setSelection({ focus, anchor: focus, ids });
+  };
+
   const applyLines = (next: Line[], message: string) => {
     if (lock.current) return;
     const kept = new Set(next.map(line => line.id));
@@ -427,7 +472,7 @@ export default function App() {
   };
   const remove = () => applyLines(removeLine(doc.lines, selectedId), t('已刪除編輯焦點所在行，可使用復原還原'));
   const removeBlank = () => {
-    if (canRemoveBlank) applyLines(removeBlankLines(doc.lines), t('已刪除空行，可使用復原還原'));
+    if (canRemoveBlank) applyLines(removeBlankLines(doc.lines), t('已刪除空白行，可使用復原還原'));
   };
   const shiftAll = (delta: number) => {
     applyLines(doc.lines.map(line => ({ ...line, raw: shiftLine(line.raw, delta) })), t('已調整全部時間軸 ') + (delta > 0 ? '+' : '') + delta.toFixed(2) + t(' 秒'));
@@ -446,17 +491,21 @@ export default function App() {
     const bounds = findLoopBounds(timeline, first, last, audio.duration);
     if (!bounds) { report(t('這個循環範圍無法播放，請確認兩端的時間軸和順序。')); return; }
     setError('');
+    if (multipleSelected) setSelected(first.id);
     setLoop({ first, last });
     audio.setLoop(bounds);
     void audio.playFrom(bounds.start);
   };
-  const pickLoopStart = (single: boolean) => {
-    if (!canLoop) return;
-    const cues = timeline.filter(cue => cue.id === selectedId && cue.time < audio.duration);
+  const loopStart = (id: string, latest = audio.duration) => {
+    const cues = timeline.filter(cue => cue.id === id && cue.time < audio.duration && cue.time <= latest);
     const position = audio.element.current?.currentTime ?? audio.time;
     const candidate = cues.filter(cue => cue.time <= position).at(-1) ?? cues[0];
-    const first = candidate && findLoopBounds(timeline, candidate, candidate, audio.duration) ? candidate :
+    return candidate && findLoopBounds(timeline, candidate, candidate, audio.duration) ? candidate :
       cues.find(cue => cue.time >= 0);
+  };
+  const pickLoopStart = (single: boolean) => {
+    if (!canLoop) return;
+    const first = loopStart(selectedId);
     if (!first) { report(t('目前行沒有可循環播放的時間。')); return; }
     if (single) playLoop(first, first);
     else {
@@ -471,6 +520,17 @@ export default function App() {
     if (!first) return;
     const last = first.id === selectedId ? first : timeline.find(cue => cue.id === selectedId && cue.time >= first.time);
     if (!last) { report(t('最後一行的時間早於起點，請選取範圍內較晚的歌詞。')); return; }
+    playLoop(first, last);
+  };
+  const setLoopRange = () => {
+    if (!multipleSelected) { pickLoopStart(false); return; }
+    if (busy || !audio.ready || selectedTimedCount < 2) return;
+    const endId = selectedTimedRows[selectedTimedCount - 1].id;
+    const endCues = timeline.filter(cue => cue.id === endId && cue.time < audio.duration);
+    const latestEnd = endCues.at(-1);
+    const first = latestEnd && loopStart(selectedTimedRows[0].id, latestEnd.time);
+    const last = first && endCues.find(cue => cue.time >= first.time);
+    if (!first || !last) { report(t('這個循環範圍無法播放，請確認兩端的時間軸和順序。')); return; }
     playLoop(first, last);
   };
   const syncAction = (action: () => void) => {
@@ -531,7 +591,7 @@ export default function App() {
 
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || busy || lock.current || dialog || !document.hasFocus()) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || busy || lock.current || dialog || desktopPrompt || !document.hasFocus()) return;
       const element = event.target as HTMLElement;
       const typing = element.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName);
       const modifier = event.ctrlKey || event.metaKey;
@@ -542,12 +602,25 @@ export default function App() {
       if (typing) return;
       if (modifier && key === 'z') { event.preventDefault(); event.shiftKey ? doc.redo() : doc.undo(); return; }
       if (modifier && key === 'y') { event.preventDefault(); doc.redo(); return; }
+      if (modifier && key === 'a' && !event.altKey) {
+        event.preventDefault();
+        doc.breakGroup();
+        setSelection({ focus: selectedId, anchor: selectedId, ids: new Set(rows.map(row => row.id)) });
+        return;
+      }
       if (modifier || event.altKey) return;
+      if (event.shiftKey && (key === 'arrowup' || key === 'arrowdown')) {
+        event.preventDefault();
+        const next = rows[selectedIndex + (key === 'arrowup' ? -1 : 1)];
+        if (next) selectRow(next.id, 'range');
+        return;
+      }
+      if (key === 'escape' && multipleSelected) { event.preventDefault(); selectRow(selectedId); return; }
       if (event.repeat && ['s', 'w', 'r', 'x', 'arrowdown', 'arrowup', 'enter', 'delete'].includes(key)) { event.preventDefault(); return; }
       if (key === 's' || key === 'arrowdown') { event.preventDefault(); syncAction(sync.stamp); }
       else if (key === 'w' || key === 'arrowup') { event.preventDefault(); syncAction(sync.previous); }
       else if (key === 'r') { event.preventDefault(); showDialog('info'); }
-      else if (key === 'x' && timed) { event.preventDefault(); showDialog('clear'); }
+      else if (key === 'x' && selectedTimedCount) { event.preventDefault(); showDialog('clear'); }
       else if (key === 'enter' && element.tagName !== 'BUTTON') { event.preventDefault(); insertBlank(); }
       else if (key === 'delete') { event.preventDefault(); syncAction(remove); }
       else if (event.code === 'Space' && element.tagName !== 'BUTTON') { event.preventDefault(); void audio.toggle(); }
@@ -624,20 +697,22 @@ export default function App() {
             <Button variant="mark" disabled={!canMark} onClick={() => syncAction(sync.stamp)}><Plus size={16} />{t('標記時間')}<kbd>S / ↓</kbd></Button>
             <Button variant="secondary" className="recognition-entry" title={audio.ready ? t('為現有歌詞自動加入時間軸，保留歌詞文字') : t('請先載入音訊與歌詞')} disabled={busy || !audio.ready || unavailable} onClick={() => showDialog('recognition')}><Sparkles size={16} />{t('AI智慧對軸')}</Button>
             <Button variant="secondary" title={t('翻譯現有歌詞，保留時間軸')} disabled={busy || unavailable || !rows.some(row => row.parsed.kind !== 'meta' && row.parsed.text.trim())} onClick={() => showDialog('translation')}><Languages size={16} />{t('AI翻譯')}</Button>
-            <Button variant="secondary" className="danger-hover" title={t('清除所有歌詞時間軸，保留歌詞文字；需確認，可復原（X）')} disabled={busy || !timed} onClick={() => showDialog('clear')}><Eraser size={16} />{t('清除時間軸')}<kbd>X</kbd></Button>
+            <Button variant="secondary" className="danger-hover" title={t('清除選取行的時間軸（需確認）')} disabled={busy || !selectedTimedCount} onClick={() => showDialog('clear')}><Eraser size={16} />{t('清除時間軸')}<kbd>X</kbd></Button>
           </div>
           <label className="advance-label"><input type="checkbox" checked={autoAdvance} disabled={busy} onChange={event => changeFollow(event.target.checked)} />{t('滾動編輯焦點')}</label>
         </div>
 
         <div className="editor-grid">
-          <LyricsTable rows={rows} selected={selectedId} active={audio.ready ? active : new Set<string>()} loopRows={loopRows}
+          <LyricsTable rows={rows} selected={selectedId} selectedIds={selectedIds} active={audio.ready ? active : new Set<string>()} loopRows={loopRows}
             loop={audio.ready ? { picking: pickingLoop, active: Boolean(loopBounds), canStart: canLoop, canEnd: canLoop && selectedIndex >= loopFirstIndex,
-              description: loopDescription, playLine: () => pickLoopStart(true), pickStart: () => pickLoopStart(false), pickEnd: pickLoopEnd, stop: stopLoop } : undefined}
-            playingId={audio.playing ? current?.id : undefined} follow={autoAdvance && !pickingLoop} busy={busy} canSeek={audio.ready}
-            canRemoveBlank={canRemoveBlank} hasTranslations={translationCount > 0}
-            select={id => { doc.breakGroup(); setSelected(id); }} change={change} changeTranslation={changeTranslation}
+              canSetRange: multipleSelected ? selectedTimedCount >= 2 : canLoop, description: loopDescription,
+              playLine: () => pickLoopStart(true), pickStart: () => pickLoopStart(false), pickEnd: pickLoopEnd, setRange: setLoopRange, stop: stopLoop } : undefined}
+            playingCue={audio.playing ? current : undefined} follow={followPlayback} busy={busy} canSeek={audio.ready}
+            canRemoveBlank={canRemoveBlank} hasTranslations={translationCount > 0} hasTimestamps={timed}
+            select={selectRow} change={change} changeTranslation={changeTranslation}
             separateTranslation={separateTranslation} removeTranslations={() => showDialog('clear-translations')} editTime={id => showDialog('time', { id })}
-            seek={seekLine} insert={insert} remove={remove} removeBlank={removeBlank} breakGroup={doc.breakGroup} report={report} />
+            seek={seekLine} insert={insert} remove={remove} removeBlank={removeBlank} clearAll={() => showDialog('clear-all')}
+            breakGroup={doc.breakGroup} report={report} />
         </div>
 
         <footer className="workspace-footer">
@@ -673,7 +748,8 @@ export default function App() {
       {dialog === 'recognition' && audio.file && <RecognitionDialog audio={audio.file} lines={doc.lines}
         apply={next => { applyLines(next, t('已用預覽結果覆蓋歌詞，可使用復原還原')); dismissDialogs(); }} close={closeDialog} />}
       {dialog === 'tools' && (
-        <ToolsDialog format={doc.format} busy={busy} timed={timed} canCompact={compacted.length < doc.lines.length} error={dialogError}
+        <ToolsDialog format={doc.format} busy={busy} timed={timed} canClearSelected={selectedTimedCount > 0}
+          canCompact={compacted.length < doc.lines.length} error={dialogError}
           update={update} checkUpdate={() => void requestUpdate('checkForUpdate')}
           downloadUpdate={() => void requestUpdate('downloadUpdate')} installUpdate={installUpdate}
           setFormat={doc.setFormat} shift={shiftAll} compact={() => { applyLines(compacted, t('已精簡重複歌詞，可使用復原還原')); dismissDialogs(); }}
@@ -692,10 +768,17 @@ export default function App() {
           <ModalActions><ModalCloseButton onClick={closeDialog} /></ModalActions>
         </Modal>
       )}
-      {dialog === 'clear' && (
-        <ConfirmModal title={t('清除時間標記？')} description={t('保留歌詞文字、空白行與中繼標籤，只移除可辨識的行首時間軸；此操作可復原。')}
-          action={t('清除時間標記')} onClose={closeDialog}
-          onConfirm={() => { applyLines(clearStamps(doc.lines), t('已清除時間標記，可使用復原還原')); dismissDialogs(); }} />
+      {(dialog === 'clear' || dialog === 'clear-all') && (
+        <ConfirmModal title={dialog === 'clear-all' ? t('刪除全部時間軸？') : t('清除選取行的時間軸？')}
+          description={dialog === 'clear-all' ? t('保留歌詞文字、空白行與中繼標籤，只移除可辨識的行首時間軸；此操作可復原。')
+            : t('將清除選取範圍內 {0} 行的時間軸，保留歌詞與譯文，此操作可復原。', selectedTimedCount)}
+          action={dialog === 'clear-all' ? t('刪除全部時間軸') : t('清除時間軸')} onClose={closeDialog}
+          disabled={busy || !(dialog === 'clear-all' ? timedCount : selectedTimedCount)}
+          onConfirm={() => {
+            const all = dialog === 'clear-all';
+            applyLines(clearStamps(doc.lines, all ? undefined : selectedIds), t('已清除 {0} 行時間軸，可使用復原還原', all ? timedCount : selectedTimedCount));
+            dismissDialogs();
+          }} />
       )}
       {dialog === 'clear-translations' && (
         <ConfirmModal title={t('刪除全部譯文？')} description={t('將刪除目前歌詞檔的 {0} 行譯文，保留原文與時間軸，可使用復原還原', translationCount)}
@@ -709,7 +792,7 @@ export default function App() {
           onClose={closeDialog}>
           {dialog === 'help' ? (
             <>
-              <div className="shortcut-list">{shortcuts.map(([key, description]) => <div key={key}><span>{t(description)}</span><kbd>{key}</kbd></div>)}</div>
+              <div className="shortcut-list">{shortcuts.map(([key, description]) => <div key={key}><span>{t(description)}</span><kbd>{t(key)}</kbd></div>)}</div>
               <ModalActions><ModalCloseButton onClick={closeDialog} /></ModalActions>
             </>
           ) : (

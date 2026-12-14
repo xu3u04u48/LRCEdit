@@ -34,7 +34,6 @@ export function Player({ audio, busy, dragging, focusEditor }: Props) {
           </div>
           <div className="track-copy"><h2 title={title}>{title}</h2>
             {details && <p className="track-details" title={details}>{details}</p>}
-            {file?.metadata?.title && <p className="track-file" title={file.name}>{file.name}</p>}
             {!details && !file?.metadata?.title && <p>{file ? audio.ready ? t('音訊已載入；拖入其他音訊即可更換') : t('正在讀取音訊；若無法播放會顯示錯誤') : t('開啟音訊，或將音訊檔案拖入視窗')}</p>}
           </div>
         </div>

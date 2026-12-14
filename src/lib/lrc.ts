@@ -123,8 +123,9 @@ export function removeBlankLines(lines: Line[]): Line[] {
   return next;
 }
 
-export function clearStamps(lines: Line[]): Line[] {
+export function clearStamps(lines: Line[], selected?: ReadonlySet<string>): Line[] {
   return lines.map(line => {
+    if (selected && !selected.has(line.id)) return line;
     const parsed = parseLine(line.raw);
     return parsed.stamps.length ? { ...line, raw: parsed.text, timingReview: undefined } : line;
   });
